@@ -1547,6 +1547,20 @@ python -m adapters.deathstranding.probes.disasm_probe <rva>                     
 - Photorealism: the game's own settings as found on the PC (profile.dat is binary and not written by
   the install); no overhaul or DLSS 5 yet. The display mode, 3840x2160, sets the frame size.
 
+### Death Stranding on Linux (CoreWeave, 2026-11-30)
+
+The PC's build (13300582) downloaded by depot and manifest (`out/probes/linux_port/scripts/
+ds_download.sh`: 79.7 GB and the 104 MB DLC depot), registered with the Steam client of the Rockstar
+prefix it shares (`adapters/deathstranding/__init__.py`, `capture host steam deathstranding`; the
+client is restarted once to see it), the PC's saves copied into that prefix before the install (the
+prefix's account is the same, 233219126), the bundle in `out/mods`, and a plain `capture install
+deathstranding` (13 steps, then nothing to do). Steam asked for the game's EULA on the first start
+in the prefix (accepted once; the launch that raised it never started the game). `verify --launch`:
+a save loaded in 362 s, frames through the add-on at the window's 2560x1440, colours, a frozen
+8-camera take with 1/30 s steps exact (24 shots in 55 s) and packaging pass; the frame rate fails
+(17 frames/s, about 1.8 s per shot; not looked into: the step had 8 threads and no
+`--hint=nomultithread`).
+
 ## Known gaps
 
 - The add-on reads the frame after ReShade's effects, so a game's visual set (RDR2's preset, ray
