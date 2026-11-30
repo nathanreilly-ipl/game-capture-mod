@@ -52,6 +52,7 @@ DEFAULT_SETTINGS = {
     "keep_raw": True,        # keep raw frames after packaging
     "obstacle_check": True,  # clear and check moving things in the cameras (adapter capability)
     "obstacle_margin": 0.15, # metres around a person/animal/vehicle box that count as inside
+    "track_radius_m": 40.0,  # people, animals and vehicles listed per clip frame within this (npc_tracks.jsonl)
     "obstacle_front_m": None,  # ... and what stands this near in front of a camera, inside its view; None: the adapter's
                              # attribute obstacle_front_m, 0 by default (Cyberpunk 1.5: QC round 3, a walker filling a
                              # third of the frame at 1.0-1.5 m for a whole clip)
@@ -205,7 +206,12 @@ def run_take(adapter, job, rig, rig_path, take_dir, log=print):
             blocked = {}
             if use_obstacles:
                 blocked, obs = _check_frame(adapter, st, centre, reach_m, margin)
-                tracks_log.write(json.dumps({"frame": st["frame"], "instant": instant, "things": [
+                # the tracks reach further than the cameras' check (setting track_radius_m, 40 m): people in a
+                # camera's view beyond the reach are tracked too (QC round 4, cyberpunk-025)
+                track_m = float(settings.get("track_radius_m") or 0)
+                if track_m > reach_m:
+                    obs = adapter.obstacles(centre, track_m)
+                tracks_log.write(json.dumps({"frame": st["frame"], "instant": instant, "reach_m": round(max(reach_m, track_m), 2), "things": [
                     {k: (np.round(np.asarray(v, float), 3).tolist() if k in ("center", "axes", "half") else v)
                      for k, v in o.items() if k in ("id", "kind", "owned", "center", "axes", "half")} for o in obs]}) + "\n")
                 if blocked:

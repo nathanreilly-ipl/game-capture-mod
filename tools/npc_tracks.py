@@ -189,6 +189,8 @@ def analyse(take, fps=None):
     first, lastf = frames[0], frames[-1]
     player = t.get("subject_position")
     centre, reach = rig_reach(take)
+    if rows and rows[0].get("reach_m"):        # the radius the take loop listed within (40 m since 2026-11-30)
+        reach = float(rows[0]["reach_m"])
     events = []
 
     def where(th):
