@@ -381,6 +381,14 @@ Set up on 2026-11-23 (README: The Witcher 3 adapter). Left:
 
 Set up on 2026-11-23 (README: Kingdom Come: Deliverance adapter). Left:
 
+- **Grass close to the lens changes a lot at every clip frame** (QC round 1, kcd-001). Not our steps
+  (`probes/grass_step_probe.py`, Rattay, 2026-11-26/30): the change per 1/30 s step is the same with
+  the step spread over 8 or 32 frames (5.1/4.9/4.1 levels), the held world changes nothing (0.003),
+  and with 1/120 s steps the grass stands still for three steps and jumps about 7 levels on the
+  fourth: the game moves its grass in updates every 1/30 s of game time, each a large re-pose. A
+  clip at 30 frames/s gets one per clip frame, as the game plays. Left: calm it if it reads wrong
+  (the wind's strength or the vegetation bending cvars, measured with the same probe).
+
 - **The HD texture pack**, a free Steam DLC, is not installed on the PC or the node. Installing it
   is a Steam action, for Nathan. The look (`look.py`) would then turn on `wh_r_HDTextures`. It is
   the one step left to "the highest possible quality on all settings" (Nathan, 2026-11-25): the
