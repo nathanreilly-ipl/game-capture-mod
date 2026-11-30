@@ -24,7 +24,8 @@ Settings (job settings "adapter"):
     min_step      the engine's minimum time step while frozen, seconds (1e-7; the game's own is 1/3000)
     populate_s    seconds the world runs after a teleport, so people and traffic stream in (45)
     crowd         walkers of our own spawned around a location after the teleport (12; 0 = none)
-    crowd_radius  metres they walk about in around the location (12)
+    crowd_radius  metres they walk about in around the location (10; 12 until QC round 3: Legion's 10
+                  walkers were all outside the clip's 8.7 m reach)
     keep_radius   the people and vehicles within this many metres of the first camera become the
                   session's own when the world is first held, so the game cannot remove them while
                   the world steps (150; 0 = not). Given back when the session ends
@@ -69,7 +70,7 @@ CLIENT = (2560, 1440)
 A = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]])
 
 DEFAULTS = {"settle": 80, "step_frame_s": 0.0005, "first_settle": 90, "clock_settle": 240, "park_height": 10.0,
-            "min_step": 1e-7, "populate_s": 45, "crowd": 12, "crowd_radius": 12.0, "lock_white_point": True,
+            "min_step": 1e-7, "populate_s": 45, "crowd": 12, "crowd_radius": 10.0, "lock_white_point": True,
             "keep_radius": 150.0}
 
 

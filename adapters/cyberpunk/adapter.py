@@ -185,7 +185,11 @@ class CyberpunkAdapter(Adapter):
     # puddle's and cars' reflections of it change; Badlands: grass tufts re-posed, bush shadows redrawn)
     # came 0.57 to 1.23 s of game time after the world was first held (17 to 37 steps; 2026-11-26). Not
     # real time: 30 s held at the first pose inside the pre-roll (preroll_wait_s 30) only moved it
-    # (Kabuki 15 -> 9, Badlands 26 -> 23). Being tried: 60 pre-roll steps (2 s of game time at the rig).
+    # (Kabuki 15 -> 9, Badlands 26 -> 23). Nor game time at the rig: with 60 pre-roll steps (2 s) Badlands'
+    # grass change came at the first step and Kabuki's banner at clip frame 16 (Cherry: camera 00 -0.9 at
+    # 12). Nor the engine streaming for the player parked underground: Streaming/Culling Enabled and
+    # VisibilityQuery false (setting engine_options), Kabuki's banner at clip frame 10 (2026-11-30). The 60
+    # steps stay: Badlands' fixed cameras flicker half as much with them (brightness jitter 0.098 -> 0.044).
     preroll_steps = 60
     preroll_views = True
     # At the start of a take, people standing within 1.5 m in front of a camera, inside its view, are

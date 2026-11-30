@@ -35,6 +35,12 @@ STEAM_APP = paths.STEAM_APP
 FOLDER = paths.FOLDER
 LOCK = os.path.join(HERE, "mods.lock.json")
 OPTIONS = {"api": "d3d12"}
+# What the Steam client in a Proton prefix needs to see the game installed (capture/host/steam.py,
+# `capture host steam deathstranding`): the PC's build 13300582 (exe 1.004), downloaded on CoreWeave
+# by depot and manifest on 2026-11-30 (depot sizes as DepotDownloader reported them, uncompressed)
+STEAM = {"app": STEAM_APP, "name": "DEATH STRANDING DIRECTOR'S CUT", "installdir": FOLDER, "buildid": "13300582",
+         "size": 79794891886,
+         "depots": {"1850571": ("5054031739229969224", 79691063141), "1946740": ("8878465371266993543", 103828745)}}
 
 PLUGIN_SRC = os.path.join(HERE, "plugin")
 PLUGIN_BUILD = os.path.join(PLUGIN_SRC, "build")

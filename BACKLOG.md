@@ -79,8 +79,11 @@ Market, 1.33-1.59 Badlands; pixels over 12: 0.2-0.5%, 0.7-1.0%, 2.2-2.9%):
   each of the take's cameras, 2026-11-25), not real time: 30 s held at the first pose inside the
   pre-roll (`preroll_wait_s`, capture/runner.py) only moved it (Kabuki 15 -> 9, Badlands 26 -> 23,
   2026-11-26). It comes 0.57-1.23 s of game time after the world is first held (17-37 steps), the
-  banner going from plain to its full pattern as a detail level arriving would. Being tried: 60
-  pre-roll steps (2 s of game time at the rig). Every shot's log line carries `wall_time` (UTC).
+  banner going from plain to its full pattern as a detail level arriving would. Not game time at
+  the rig either: with 60 pre-roll steps (2 s) Badlands' grass change came at the first step,
+  Kabuki's banner at clip frame 16; nor the engine streaming for the player parked underground
+  (`Streaming/Culling` Enabled and VisibilityQuery false through the adapter's `engine_options`:
+  the banner at clip frame 10, 2026-11-30). Open. Every shot's log line carries `wall_time` (UTC).
 - [ ] **GTA V: loose props held in mid-air, and our walkers in a row** (QC round 3, gtave-023/024/
   025): a paper cup in the air in Vinewood's sweep (a prop in flight when the world was held stays
   there); listing loose props with their height above the ground needs the object pool in the
