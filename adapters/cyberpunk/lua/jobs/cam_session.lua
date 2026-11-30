@@ -79,6 +79,7 @@ return function(ctx)
 	local hud_hidden = false
 	local CLOCK_IN, CLOCK_OUT = ctx.dir .. '/clock.txt', ctx.dir .. '/clock_status.txt'   -- our clock plug-in (rtclock)
 	local clock_held = false
+	local hold_mask = nil   -- the plug-in's mask between steps (rtclock hold scale mask); nil: every clock
 
 	local player = Game.GetPlayer()
 	local cam = player:GetFPPCameraComponent()
@@ -302,6 +303,9 @@ return function(ctx)
 		if verb ~= 'hold' and verb ~= 'run' then
 			error('rtclock hold [scale] [mask] | run | state')
 		end
+		if verb == 'hold' then
+			hold_mask = rest:match('^%S+%s+(%x+)')
+		end
 		local seq = clock_send(verb == 'hold' and ('hold ' .. (rest ~= '' and rest or '0')) or 'run')
 		clock_held = verb == 'hold'
 		local frames = 0
@@ -357,7 +361,13 @@ return function(ctx)
 			if left <= tol then
 				ts:SetTimeDilation(REASON, HOLD)
 				frozen = true
-				set_clock(floor)
+				-- held as rtclock hold asked: during the step every clock moves with the world (the
+				-- frame time follows the game's), between steps only the masked ones are held
+				if hold_mask then
+					clock_send(string.format('hold %.9g %s', floor, hold_mask))
+				else
+					set_clock(floor)
+				end
 				return ctx.after(3, function()
 					reply({ string.format('advanced_s=%.9f', sim_time() - s0), 'frames=' .. frames, 'trace=' .. table.concat(trace, ' ') })
 				end)

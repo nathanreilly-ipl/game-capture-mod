@@ -137,6 +137,9 @@ Settings (job settings "adapter"):
                     exposure locked; held, it stayed at one value for every shot
                     (adapters/common/optiscaler_live.py)
     hold_clock      hold the real-time clock while a take is captured (True; see Real-time clock)
+    clock_mask      which clocks are held between steps, the plug-in's hex mask (bit 8 x module + function;
+                    modules in capture_clock.ini's order: the exe 0, Bink 1); none: all. During a
+                    step every clock is slowed with the world
     clock_scale     how fast the held clock runs (0.0002; 0 makes the game quit)
     weather         the weather set and held at a location (24h_weather_sunny; "free" or "" leaves
                     the game's own, which may be a sandstorm)
@@ -188,7 +191,9 @@ class CyberpunkAdapter(Adapter):
     # (Kabuki 15 -> 9, Badlands 26 -> 23). Nor game time at the rig: with 60 pre-roll steps (2 s) Badlands'
     # grass change came at the first step and Kabuki's banner at clip frame 16 (Cherry: camera 00 -0.9 at
     # 12). Nor the engine streaming for the player parked underground: Streaming/Culling Enabled and
-    # VisibilityQuery false (setting engine_options), Kabuki's banner at clip frame 10 (2026-11-30). The 60
+    # VisibilityQuery false (setting engine_options), Kabuki's banner at clip frame 10 (2026-11-30). It is the
+    # held real-time clock (hold_clock false: no change in the clip; BACKLOG has the numbers and the cost
+    # at Cherry Blossom's screens, which keeps the clock held by default). The 60
     # steps stay: Badlands' fixed cameras flicker half as much with them (brightness jitter 0.098 -> 0.044).
     preroll_steps = 60
     preroll_views = True
@@ -531,7 +536,9 @@ class CyberpunkAdapter(Adapter):
         after the exposure lock: auto-exposure adapts over real time."""
         if hold == self.clock_held or not self.settings.get("hold_clock"):
             return
-        r = self.sess.cmd("rtclock", "hold %.9g" % float(self.settings.get("clock_scale") or 0.0) if hold else "run")
+        mask = self.settings.get("clock_mask")
+        r = self.sess.cmd("rtclock", ("hold %.9g" % float(self.settings.get("clock_scale") or 0.0)
+                                      + (" %s" % mask if mask else "")) if hold else "run")
         self.clock_held = hold
         self.clock = {k[len("clock_"):]: v for k, v in r.items() if k.startswith("clock_")}
         if hold:

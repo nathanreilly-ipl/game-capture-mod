@@ -83,7 +83,16 @@ Market, 1.33-1.59 Badlands; pixels over 12: 0.2-0.5%, 0.7-1.0%, 2.2-2.9%):
   the rig either: with 60 pre-roll steps (2 s) Badlands' grass change came at the first step,
   Kabuki's banner at clip frame 16; nor the engine streaming for the player parked underground
   (`Streaming/Culling` Enabled and VisibilityQuery false through the adapter's `engine_options`:
-  the banner at clip frame 10, 2026-11-30). Open. Every shot's log line carries `wall_time` (UTC).
+  the banner at clip frame 10, 2026-11-30), nor the world running 5 min at the rig before the take
+  (clip frame 9). QC round 4 (cyberpunk-022) found the banner switching inside one held instant of
+  round 1's sweep, and it comes from our clock plug-in holding the real-time clock (2026-11-30, Kabuki
+  unless said): with the clock not held (`hold_clock` false) the banner stays plain for all 30 clip
+  frames and the fixed cameras have no pop; held in the C++ runtime as well (msvcp140, ucrtbase in
+  capture_clock.ini) it came at clip frame 3. Not holding it costs where screens are: Cherry Blossom's
+  camera 00 brightness jitter 0.264 held, 0.439 free (whole-frame steps up to 2.6 levels), and 0.565
+  with only Bink held between steps (`clock_mask` 0000ff00; the exe's clock free). Open: the held
+  clock stays the default; what in the engine resets after minutes of a held clock is not found.
+  Every shot's log line carries `wall_time` (UTC).
 - [ ] **GTA V: loose props held in mid-air, and our walkers in a row** (QC round 3, gtave-023/024/
   025): a paper cup in the air in Vinewood's sweep (a prop in flight when the world was held stays
   there); listing loose props with their height above the ground needs the object pool in the
