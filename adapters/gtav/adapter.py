@@ -300,6 +300,10 @@ class GTAVAdapter(Adapter):
             # ...and no culling while it steps: the people and cars around the rig become the session's
             p = s["pos"]
             self.kept = self.sess.cmd("keep", "%.3f %.3f %.3f %.1f" % (p[0], p[1], p[2], float(self.settings["keep_radius"])))
+        if self.crowd:
+            # our walkers set off before the hold: left to their wander in the area most stood still
+            self.crowd["walking"] = int(self.sess.cmd("walk").get("walking") or 0)
+            self.sess.cmd("wait", 30)
         try:
             # flags, palms and cloth move with the wind between clip frames (BACKLOG): on record
             self.wind = round(float(self.sess.cmd("wind")["wind_speed"]), 2)

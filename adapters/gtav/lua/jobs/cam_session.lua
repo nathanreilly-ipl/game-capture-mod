@@ -119,6 +119,7 @@ return function(ctx)
 	-- remove may delete them; released to the game when the session ends. Keyed by handle_of.
 	local spawned = {}
 	local kept = {}   -- handles of the ambient people and vehicles `keep` made the session's own
+	local crowd_peds = {}   -- the walkers `crowd` placed (walk sends them off again before a hold)
 	ctx.defer(function()
 		for h, p in pairs(spawned) do
 			if kept[h] then
@@ -598,6 +599,7 @@ return function(ctx)
 				local ok, p = ctx.try('PED', 'CREATE_RANDOM_PED', sx, sy, sz + 1.0)
 				if ok and p and p ~= 0 then
 					placed[#placed + 1] = { sx, sy }
+					crowd_peds[#crowd_peds + 1] = p
 					-- walks of at least 1 m with no pause between them: with 2 s pauses four of six stood
 					-- for a whole clip (QC round 3, gtave-025)
 					ctx.try('TASK', 'TASK_WANDER_IN_AREA', p, x, y, z, r, 1.0, 0.0)
@@ -611,6 +613,19 @@ return function(ctx)
 			ctx.wait(1)
 		end
 		return { 'crowd=' .. made, 'crowd_off_mesh=' .. off }
+	end
+
+	-- walk: the walkers `crowd` placed set off on the pavements (a standard wander) for the take: the
+	-- wander in the area they were given left most of them standing (QC round 3, gtave-025)
+	function handlers.walk(args)
+		local n = 0
+		for _, p in ipairs(crowd_peds) do
+			if select(2, ctx.try('ENTITY', 'DOES_ENTITY_EXIST', p)) then
+				ctx.try('TASK', 'TASK_WANDER_STANDARD', p, 10.0, 10)
+				n = n + 1
+			end
+		end
+		return { 'walking=' .. n }
 	end
 
 	-- entities x y z radius: every ped (not the player) and vehicle within radius, one answer line
@@ -660,7 +675,14 @@ return function(ctx)
 						local h = handle_of(e, kind)
 						if not spawned[h] and not select(2, ctx.try('ENTITY', 'IS_ENTITY_A_MISSION_ENTITY', e)) then
 							local v = value_of(e, kind)
+							-- someone walking keeps walking: made the session's own, a person stood still for the
+							-- whole clip (QC round 3, gtave-025); sitting or standing people are left as they are
+							local walking = kind == 'peds' and (select(2, ctx.try('ENTITY', 'GET_ENTITY_SPEED', e)) or 0) > 0.5
+								and not select(2, ctx.try('PED', 'IS_PED_IN_ANY_VEHICLE', e, false))
 							if ctx.try('ENTITY', 'SET_ENTITY_AS_MISSION_ENTITY', v, true, true) then
+								if walking then
+									ctx.try('TASK', 'TASK_WANDER_STANDARD', v, 10.0, 10)
+								end
 								spawned[h] = v
 								kept[h] = true
 								n = n + 1
