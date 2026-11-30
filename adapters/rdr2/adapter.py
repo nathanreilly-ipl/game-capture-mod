@@ -14,6 +14,7 @@ Settings (job settings "adapter"):
                   brighter over 30 clip frames at Saint Denis, 0.0% at real time; 2026-11-24,
                   tools/hold_step_check.py). 0 leaves the game's. Given back when the take ends
     clock_settle  ticks after setting the clock (240)
+    weather       the weather set and held at a location after the teleport (SUNNY; "free" leaves the game's)
     park_height   metres to park the hidden player above the location during a take (10; 0 =
                   stay at the spot). Measured 2026-11-20: 200 m costs no render detail; in Rhodes
                   10, 30 and 200 m did not change the number of people near the spot
@@ -52,7 +53,7 @@ def game_dir():
 A = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]])
 
 DEFAULTS = {"settle": 40, "step_scale": 0.1, "first_settle": 90, "clock_ms_per_minute": 60000, "clock_settle": 240, "park_height": 10.0,
-            "lock_white_point": True}
+            "lock_white_point": True, "weather": "SUNNY"}
 
 
 def _rz(deg):
@@ -162,6 +163,8 @@ class RDR2Adapter(Adapter):
             out["dlss5"] = {"white_point_held": self.white_point, "by": "OptiScaler DLSS 5 fork, WhitePointSource=0"}
         if self.clock_rate0:
             out["clock_ms_per_game_minute"] = int(self.settings["clock_ms_per_minute"])
+        if getattr(self, "weather", None):
+            out["weather"] = self.weather
         return out
 
     # --- conventions -----------------------------------------------------------------------
@@ -201,7 +204,11 @@ class RDR2Adapter(Adapter):
         if r.get("loaded") != "true":
             raise AdapterError("the scene did not load around %s" % (position,))
         self.sess.cmd("wait", 120)  # level of detail catches up
-
+        # The weather held at every location (setting weather; "free" leaves the game's own): left free,
+        # Lakeshore's QC round 2 clip was overcast at noon and darkened 7-9% over its 30 clip frames
+        # (2026-11-30), and the corner probe's runs split by weather (BACKLOG)
+        if self.settings.get("weather") and self.settings["weather"] != "free":
+            self.weather = self.set_weather(self.settings["weather"])
     def publish_locations(self, locations):
         """Writes the saved locations and the zone name table where the in-game scout overlay
         (lua/scout_overlay.lua) reads them."""
