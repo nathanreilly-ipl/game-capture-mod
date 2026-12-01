@@ -390,11 +390,12 @@ Set up on 2026-11-23 (README: The Witcher 3 adapter). Left:
 
 Set up on 2026-11-23 (README: Kingdom Come: Deliverance adapter). Left:
 
-- **Hold the weather in takes** (as RDR2 and Cyberpunk do): left free, round 2's Rattay and Sasau
-  clips brightened 6-8% over 30 clip frames in a straight line with the eye held (0.25% per clip
-  frame, 2026-12-01; Talmberg 0.2-0.6%). The adapter's `weather` setting blends to a time-of-day
-  preset by name (`EnvironmentModule.BlendTimeOfDay`); the names are in the levels' data
-  (`Levels/rataje/level.pak`, whose zip directory and headers spell paths differently), not found yet.
+- [x] **Hold the weather in takes** (as RDR2 and Cyberpunk do): left free, round 2's Rattay and
+  Sasau clips brightened 6-8% over 30 clip frames in a straight line with the eye held (0.25% per
+  clip frame, 2026-12-01; Talmberg 0.2-0.6%). Takes now blend to `cloudless_sunny` (a preset the
+  game's own quests blend to: `Libs/AI/quests/*.xml` in Scripts.pak): Rattay's clip drifts
+  0.997/1.001, and its fixed cameras' roughness fell from 1.11/0.69 to 0.34/0.31 (the grass sways
+  less under a clear sky).
 - **Grass close to the lens changes a lot at every clip frame** (QC round 1, kcd-001). Not our steps
   (`probes/grass_step_probe.py`, Rattay, 2026-11-26/30): the change per 1/30 s step is the same with
   the step spread over 8 or 32 frames (5.1/4.9/4.1 levels), the held world changes nothing (0.003),

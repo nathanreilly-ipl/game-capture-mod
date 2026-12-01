@@ -126,7 +126,9 @@ Settings (job settings "adapter"):
     populate_s      seconds the world runs after a teleport, so people arrive (10)
     render_size     the window's client size, which is the frame size ([2560, 1440])
     pose_tolerance_m    how far the rendered camera may be from the pose asked for (0.005)
-    weather         a weather preset set at a location ("free" leaves the game's own)
+    weather         a weather preset set at a location (cloudless_sunny, a preset the game's own quests blend
+                    to; "free" leaves the game's own: QC round 2's Rattay and Sasau clips brightened 6-8% in
+                    one second with it free, 2026-12-01)
     accumulate      frames averaged into each shot (2), accumulate_gap frames apart (1): SMAA 2TX alternates
                     between two sub-pixel offsets, so two frames in a row average it out
     step_frames     frames each time step is spread over, each the same game time (8)
@@ -160,7 +162,7 @@ from .session import Session, pack, parse_kv, vec  # noqa: F401
 A = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]])
 
 DEFAULTS = {"settle": 20, "first_settle": 60, "clock_settle": 60, "populate_s": 10, "render_size": [2560, 1440],
-            "pose_tolerance_m": 0.005, "weather": "free", "accumulate": 2, "accumulate_gap": 1, "step_frames": 8,
+            "pose_tolerance_m": 0.005, "weather": "cloudless_sunny", "accumulate": 2, "accumulate_gap": 1, "step_frames": 8,
             "visual": True, "ghost_run_s": 2.0, "step_view": "first", "cvars": {}, "eye_lock": True,
             "eye_run_speed": 30.0}
 EYE = "r_HDREyeAdaptationSpeed"   # how fast the eye adapts, per second of game time; 0 holds it
@@ -294,6 +296,7 @@ class KcdAdapter(Adapter):
                 "frames_per_shot": int(self.settings.get("accumulate") or 1),
                 "exposure": ("eye held from the hold to the end of the take (%s 0)" % EYE if self.settings.get("eye_lock")
                              else "eye adapting on game time (%s %g)" % (EYE, self._eye_running())),
+                "weather": self.settings.get("weather") or "free",
                 "game_settings": dict(getattr(self, "applied", {}) or {})}
 
     # --- conventions -------------------------------------------------------------------------
