@@ -143,8 +143,11 @@ class Session:
     def __init__(self, exchange, job_file, job_id=None, idle_s=300, timeout_s=3600, staged=False, game=None):
         """staged: the loader cannot read outside its folder or make folders (see job_ref).
         game: the game's name in the registry, for paths as the game sees them (capture/host)."""
-        if heartbeat_age(exchange) > 5:
-            raise RuntimeError("capture_loader.lua is not running (stale heartbeat in %s)" % exchange)
+        t0 = time.time()
+        while heartbeat_age(exchange) > 5:      # a load can hold the loader a few seconds: wait up to 30 s
+            if time.time() - t0 > 30:
+                raise RuntimeError("capture_loader.lua is not running (stale heartbeat in %s)" % exchange)
+            time.sleep(0.5)
         self.exchange = exchange
         self.game = game
         self.job_id = job_id or time.strftime("cam_session_%Y%m%d_%H%M%S")

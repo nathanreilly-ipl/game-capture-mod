@@ -237,7 +237,9 @@ class CyberpunkAdapter(Adapter):
         except RuntimeError:
             return False
         hb = self._heartbeat()
-        return bool(hb) and hb.get("ingame") == "1"
+        # a heartbeat not written for 30 s is a hung game, to be restarted (a Kabuki job after a 48-minute
+        # sweep found the loader stale and failed instead, 2026-12-01)
+        return bool(hb) and hb.get("ingame") == "1" and redlua.heartbeat_age(self.exchange) < 30
 
     def ensure_ready(self, restart=True):
         if self._running():
