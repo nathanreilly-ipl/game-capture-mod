@@ -15,8 +15,13 @@ anything, or change files outside your feedback folder.
     take holds, what changed since the last round, and which tools are new. It is below too.
   - one folder per take:
 {{takes}}
-- The game's earlier findings, to mark as still present or gone:
+- The game's earlier findings still open, from its ledger (every finding of the game across its
+  rounds), each of which you must account for:
 {{previous}}
+  Each entry has its id, what was found where, its history over the rounds, and where given:
+  Nathan's verdict and comment (`nathan`: agree, disagree or unsure, from his own review on the QC
+  site) and the capturing session's triage note (`triage`: fixed, open or not_a_fault, with what was
+  done). Status `unknown` means the last reviewer did not say whether it was still there.
 - The faults known so far, in any game: `docs/VISUAL_CHECKS.md` (the Catalogue). Read it all first.
   For each fault there, check whether this round still shows it.
 - The QC tools: the table "The tools" in `docs/VISUAL_CHECKS.md` says what each one finds and which
@@ -141,10 +146,17 @@ The least that every review covers:
    same scene; compare neighbouring poses.
 4. Over-time checks: one camera across clip frames must change smoothly, as 1/fps of real time
    would; nothing pops, vanishes, teleports, flickers or drifts.
-5. Check each earlier finding: still present (report it again with `previous_id`) or gone (list it
-   under `gone`, with why you think so).
-6. Before you finish, read your `coverage` back against the list of takes above: any take a
-   category has not covered is still to do.
+5. Account for every earlier finding in `known_findings.json`, one by one, against this round's
+   takes: still present (report it again as a finding with `previous_id` set to its id, with this
+   round's evidence) or gone (list it under `gone` with why: no longer there, or you conclude it was
+   never a fault, and say which). Nathan's verdicts are a second opinion from a smaller look than
+   yours: weigh them, and say in `what` or `why` where you agree or not and on what evidence. A
+   triage note "fixed" means a fix was made: check it held. Leaving an earlier finding unmentioned
+   is not allowed: the orchestrator sends you back for it, and if you still do not say, it is
+   carried forward as unknown.
+6. Before you finish, read your `coverage` back against the list of takes above (any take a
+   category has not covered is still to do), and the ids in `known_findings.json` against your
+   `previous_id`s and `gone` list (every id must be in one of them).
 
 ## What to report
 
@@ -179,7 +191,7 @@ category), so that work is not lost if you stop early. Its form:
    "what": "One or two sentences: what is wrong.",
    "evidence": {"images": ["<path>"], "tool_runs": [{"command": "<command>", "output": "<what matters>"}], "numbers": "<numbers>"},
    "suspected_cause": "<optional>",
-   "previous_id": "<only for an earlier finding still present>"
+   "previous_id": "<only for an earlier finding (known_findings.json) still present>"
   }
  ],
  "gone": [{"previous_id": "<id>", "why": "<what shows it is gone>"}],

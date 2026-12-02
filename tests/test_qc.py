@@ -74,12 +74,66 @@ try:
     # round 2: an earlier finding still present keeps its id, one is gone, ids carry on
     qc.pull("alpha", 2, src=fake_round("alpha", 2))
     p2 = qc.prompt("alpha", 2)
-    check("round 2's prompt points at round 1's findings", os.path.join(qc.feedback_dir("alpha", 1), "findings.json") in p2)
+    check("round 2's prompt points at the open findings from the ledger",
+          os.path.join(qc.feedback_dir("alpha", 2), "known_findings.json") in p2 and "alpha-001, alpha-002, alpha-003" in p2)
     qc.run(agent_cmd=FAKE, max_agents=2)
     f2 = read_json(os.path.join(qc.feedback_dir("alpha", 2), "findings.json"))
     check("still present keeps its id", [(f["id"], f["status"]) for f in f2["findings"]] == [("alpha-002", "still present")],
           [(f["id"], f["status"]) for f in f2["findings"]])
     check("ids carry on", qc.game_state("alpha")["next_id"] == 4, qc.game_state("alpha")["next_id"])
+
+    # the ledger: 001 gone, 002 open, 003 neither reported again nor gone -> carried forward as unknown
+    asked = [k["id"] for k in read_json(os.path.join(qc.feedback_dir("alpha", 2), "known_findings.json"))["findings"]]
+    check("round 2's reviewer was asked about every open finding", asked == ["alpha-001", "alpha-002", "alpha-003"], asked)
+    led = qc.load_ledger("alpha")["findings"]
+    check("ledger: gone, still open, carried as unknown", [led[i]["status"] for i in ("alpha-001", "alpha-002", "alpha-003")]
+          == ["gone", "open", "unknown"], {i: e["status"] for i, e in led.items()})
+    check("an unacknowledged finding is listed as carried and as a problem",
+          [c["id"] for c in f2["carried"]] == ["alpha-003"] and any("carried forward" in p for p in f2["problems"]), f2["carried"])
+    # Nathan on the site: disagrees with 002 (it stays open), marks 003 done, adds a finding of his own
+    sub = os.path.join(TMP, "sub.json")
+    with open(sub, "w") as f:
+        json.dump({"game": "alpha", "round": 2, "verdicts": [{"id": "alpha-002", "verdict": "disagree", "comment": "looks like wind"},
+                                                             {"id": "alpha-003", "done": True}],
+                   "new_findings": [{"categories": ["plausibility"], "confidence": 2, "take": "t1", "what": "a hologram"}]}, f)
+    res = qc.human_import(sub)
+    led = qc.load_ledger("alpha")["findings"]
+    check("a disagree does not close; done does; Nathan's finding gets the next id",
+          led["alpha-002"]["status"] == "open" and led["alpha-002"]["verdict"]["verdict"] == "disagree" and
+          led["alpha-003"]["status"] == "done" and res["ids"] == ["alpha-004"] and led["alpha-004"]["source"] == "human",
+          (res, {i: e["status"] for i, e in led.items()}))
+    try:
+        bad = os.path.join(TMP, "bad.json")
+        with open(bad, "w") as f:
+            json.dump({"game": "alpha", "round": 2, "verdicts": [{"id": "alpha-999", "verdict": "agree"}]}, f)
+        qc.human_import(bad)
+        check("a submission about an unknown id is refused", False)
+    except ValueError:
+        check("a submission about an unknown id is refused", True)
+    t = qc.triage("alpha", "alpha-002", "fixed", note="settle 80", commit="abc123")
+    check("triage is a note, not a close", qc.load_ledger("alpha")["findings"]["alpha-002"]["status"] == "open" and t["commit"] == "abc123")
+    # round 3: the reviewer reports 003 again (closed by Nathan): a new id, same_as 003; 004 (Nathan's) carried
+    qc.pull("alpha", 3, src=fake_round("alpha", 3))
+    qc.run(agent_cmd=FAKE, max_agents=2)
+    f3 = read_json(os.path.join(qc.feedback_dir("alpha", 3), "findings.json"))
+    pairs3 = sorted((f["id"], f["status"], f.get("same_as")) for f in f3["findings"])
+    check("a closed finding seen again comes back as a new id, same_as the old one",
+          pairs3 == [("alpha-002", "still present", None), ("alpha-005", "new", "alpha-003")], pairs3)
+    check("Nathan's own finding is asked about in the next round and carried when unacknowledged",
+          [c["id"] for c in f3["carried"]] == ["alpha-004"], f3["carried"])
+    md3 = open(os.path.join(qc.feedback_dir("alpha", 3), "report.md"), encoding="utf-8").read()
+    check("report.md shows the verdict, the triage and the carried finding",
+          "Nathan (round 2): disagree: looks like wind" in md3 and "triage (round" in md3 and "- alpha-004 (status unknown)" in md3)
+    ev = qc.pending_events()
+    kinds = sorted(os.path.basename(e).split("_")[3] for e in ev)
+    check("events for reviews done and the submission", "human" in kinds and kinds.count("review") >= 4, kinds)
+    for e in ev:
+        qc.mark_done(e)
+    check("handled events are no longer pending", qc.pending_events() == [])
+    again = qc.report("alpha", 3)
+    check("report is the same when run again", sorted((f["id"], f["status"]) for f in again["findings"]) ==
+          [("alpha-002", "still present"), ("alpha-005", "new")] and
+          [h["kind"] for h in qc.load_ledger("alpha")["findings"]["alpha-004"]["history"]].count("unknown") == 1)
 
     # a review with no coverage note is flagged; a redo moves the feedback aside and gives the ids again
     fb1 = read_json(os.path.join(qc.feedback_dir("beta", 1), "findings.json"))
@@ -104,8 +158,8 @@ try:
         json.dump(d2, f)
     d2 = qc.report("alpha", 2)
     pairs = sorted((f["id"], f.get("same_as")) for f in d2["findings"])
-    check("a repeated earlier id becomes a new id, marked the same fault", pairs == [("alpha-002", None), ("alpha-004", "alpha-002")],
-          pairs)
+    check("a repeated earlier id becomes a new id, marked the same fault", len(pairs) == 2 and pairs[0] == ("alpha-002", None)
+          and pairs[1][0] not in ("alpha-001", "alpha-002", "alpha-003") and pairs[1][1] == "alpha-002", pairs)
 
     # a note saying a take was only partly looked at is a gap, as a missing one is
     cov = {c: {"t1": "strips of every camera, full frames at clip frames 1, 15 and 30",

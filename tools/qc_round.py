@@ -1,10 +1,17 @@
-"""Builds a game's QC round on the capturing machine and uploads it (docs/QC_LOOP.md, step 3).
+"""Builds a game's QC round (docs/QC_LOOP.md, "Building a round"): writes it to out/qc/<game>/round-NN/,
+where the QC site shows it at once, tags the commit it was built at (qc/<game>/round-NN, pushed), and
+queues it for the reviewer daemon (capture qc watch).
 
     uv run --project . python tools/qc_round.py <game> <round> [--takes <take folder> ...]
-        [--sweep-every 6] [--quality 92] [--notes notes.json] [--changes "first round"] [--upload]
+        [--sweep-every 6] [--quality 92] [--notes notes.json] [--changes "..."] [--tools-new "..."]
+        [--reuse <take folder> ...] [--no-queue] [--no-tag] [--upload]
+
+Commit and push the round's fixes first: the manifest records HEAD and the tag pins it. A round that
+already has findings is never rebuilt (make the next round instead). The triage of earlier findings
+travels in the game's ledger (capture qc triage), not with the round.
 
 Without --takes, the newest packaged take of each kind (near sweep, clip over time) at each of the
-game's locations under out/takes. Per take, under out/qc_out/<game>/round-NN/<location>__<stamp>/:
+game's locations under out/takes. Per take, under out/qc/<game>/round-NN/<location>__<stamp>/:
 
 - capture_log.jsonl, steps.jsonl, shots.json, take.json, as the take has them;
 - raw/: full-resolution frames as JPEG (quality --quality, 4:2:0) under the stems the capture log
@@ -18,8 +25,8 @@ game's locations under out/takes. Per take, under out/qc_out/<game>/round-NN/<lo
 
 manifest.json beside the takes: game, round, commit (HEAD, pushed: the tools), each take's data,
 the commit it was made with, known problem spots (--notes: {location id: [text, ...]}), what changed
-since the last round and the tools new since then. --upload syncs it to
-s3://data-interns/nathan.reilly/transfer-qc/<game>/round-NN/ (--s3-root to change).
+since the last round and the tools new since then. --upload also syncs it to
+s3://data-interns/nathan.reilly/transfer-qc/<game>/round-NN/ (--s3-root), for a reviewer elsewhere.
 """
 import argparse
 import glob
@@ -35,7 +42,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 sys.path.insert(0, HERE)
-from capture import paths  # noqa: E402
+from capture import paths, qc  # noqa: E402
 from capture.package import ffmpeg_exe  # noqa: E402
 
 S3_ROOT = "s3://data-interns/nathan.reilly/transfer-qc"
@@ -186,13 +193,22 @@ def main():
     ap.add_argument("--notes", help="JSON file: {location id: [known problem spots]}")
     ap.add_argument("--changes", default="first round")
     ap.add_argument("--tools-new", default="", help="what is new in the tools since the last round")
-    ap.add_argument("--triage", help="JSON file: the triage of the last round's findings, sent as triage.json")
     ap.add_argument("--reuse", nargs="*", default=[], help="take folders sent again unchanged since the last round")
-    ap.add_argument("--upload", action="store_true")
+    ap.add_argument("--no-queue", action="store_true", help="do not queue the round for the reviewer daemon")
+    ap.add_argument("--no-tag", action="store_true", help="do not tag the commit qc/<game>/round-NN")
+    ap.add_argument("--upload", action="store_true", help="also sync the round to S3, for a reviewer elsewhere")
     ap.add_argument("--s3-root", default=S3_ROOT)
     a = ap.parse_args()
     rnd = "round-%02d" % a.round
-    dest = os.path.join(paths.OUT, "qc_out", a.game, rnd)
+    dest = qc.round_dir(a.game, a.round)
+    if os.path.exists(os.path.join(qc.feedback_dir(a.game, a.round), "findings.json")):
+        raise SystemExit("%s %s has findings already: build round %d instead" % (a.game, rnd, a.round + 1))
+    st = qc.game_state(a.game)
+    if st.get("state") == "reviewing" and int(st.get("round") or 0) == a.round:
+        raise SystemExit("%s %s is being reviewed now" % (a.game, rnd))
+    if _git("status", "--porcelain", "--untracked-files=no"):
+        print("warning: the working tree has uncommitted changes; the round records HEAD (%s) only"
+              % _git("rev-parse", "--short", "HEAD"))
     if os.path.exists(dest):
         shutil.rmtree(dest)
     os.makedirs(dest)
@@ -226,9 +242,6 @@ def main():
                       "(RDR2 Rhodes, a fixed camera: 0.48 on the JPEGs, 0.26 lossless); metrics/ is the reference, the "
                       "tools on the JPEGs are for finding where." % (TOOLS, TOOLS, TOOLS),
     }
-    if a.triage:
-        shutil.copyfile(a.triage, os.path.join(dest, "triage.json"))
-        manifest["triage"] = "triage.json: the last round's findings marked fixed, not a fault or open, with reasons"
     reused = {os.path.relpath(t, paths.OUT) for t in a.reuse}
     for e in entries:
         e["new_this_round"] = e["source"] not in reused
@@ -236,6 +249,22 @@ def main():
         json.dump(manifest, f, indent=1)
     size = sum(os.path.getsize(os.path.join(r, n)) for r, _, ns in os.walk(dest) for n in ns)
     print("%s: %d takes, %.0f MB in %s" % (rnd, len(entries), size / 1e6, dest))
+    if not a.no_tag:
+        tag = "qc/%s/%s" % (a.game, rnd)
+        have = _git("rev-parse", "-q", "--verify", "refs/tags/" + tag)
+        head = _git("rev-parse", "HEAD")
+        if have and have != head:
+            print("warning: tag %s already names %s, not HEAD; left as it is" % (tag, have[:9]))
+        elif not have:
+            _git("tag", tag, head)
+            push = subprocess.run(["git", "-C", ROOT, "push", "-q", "origin", tag], capture_output=True, text=True)
+            print("tagged %s (%s)%s" % (tag, head[:9], "" if push.returncode == 0 else "; push failed: " + push.stderr.strip()[-200:]))
+    if not a.no_queue:
+        try:
+            qc.enqueue(a.game, a.round)
+            print("queued for review (capture qc status)")
+        except SystemExit as e:
+            print("not queued: %s" % e)
     if a.upload:
         url = "%s/%s/%s/" % (a.s3_root.rstrip("/"), a.game, rnd)
         subprocess.run(["aws", "s3", "sync", dest, url, "--only-show-errors"], check=True)

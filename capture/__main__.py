@@ -15,7 +15,7 @@ Windows, ./capture.sh <command> on Linux).
     worker     take jobs from the queue and capture them
     package    package a captured take (the worker does this itself)
     sheets     render sheets for a captured take
-    qc         the QC loop's reviewing side: pull a game's round, run reviewer agents, push findings
+    qc         the QC loop: reviewer agents (watch), the QC site (site), the findings ledger (docs/QC_LOOP.md)
 """
 import argparse
 import json
@@ -105,6 +105,8 @@ def cmd_submit(a):
         settings["obstacle_check"] = False
     if a.qc:
         settings["qc"] = a.qc
+    if a.qc_round is not None:      # the QC round whose settings this capture is made at (docs/QC_LOOP.md)
+        settings["qc_round"] = a.qc_round
     for loc in chosen:
         job_id, state, new = q.submit(loc["game"], loc, rig, settings, force=a.force)
         print("%s %s" % ("queued " if new else "exists (%s)" % state, job_id))
@@ -304,7 +306,7 @@ def cmd_worker(a):
 def cmd_qc(a):
     from . import config, qc
     over = {k: getattr(a, k, None) for k in ("max_agents", "model", "claude", "agent_cmd", "s3_root", "s3_endpoint",
-                                             "max_passes")}
+                                             "max_passes", "sandbox", "bwrap")}
     if a.qc_cmd == "config":
         changed = {k: v for k, v in over.items() if v is not None}
         if changed:
@@ -329,6 +331,39 @@ def cmd_qc(a):
         print(qc.summary(qc.report(a.game, a.round)))
     elif a.qc_cmd == "push":
         qc.push(a.game, a.round, dest=a.dest, **over)
+    elif a.qc_cmd == "watch":
+        qc.watch(**over)
+    elif a.qc_cmd == "site":
+        from . import qc_site
+        if a.url:
+            print(qc_site.url_text())
+        else:
+            qc_site.serve(host=a.host, port=a.port)
+    elif a.qc_cmd == "import":
+        qc.import_history(queue_latest=not a.no_queue)
+        print(qc.status_text())
+    elif a.qc_cmd == "human-import":
+        print(json.dumps(qc.human_import(a.file)))
+    elif a.qc_cmd == "triage":
+        print(json.dumps(qc.triage(a.game, a.id, a.status, note=a.note or "", rnd=a.round, commit=a.commit,
+                                   close=a.close)))
+    elif a.qc_cmd == "ledger":
+        if a.json:
+            print(json.dumps(qc.load_ledger(a.game), indent=1))
+        else:
+            print(qc.ledger_text(a.game))
+    elif a.qc_cmd == "events":
+        for f in a.done or []:
+            qc.mark_done(f, a.note or "")
+        for f in qc.pending_events():
+            print(f)
+    elif a.qc_cmd == "sandbox-check":
+        from . import qc_sandbox
+        res = qc_sandbox.check(qc.ROOT, qc.settings(**over), model=qc.settings(**over)["model"], ask_claude=not a.no_claude)
+        for name, (ok, detail) in res.items():
+            print("%s  %s %s" % ("ok  " if ok else "FAIL", name, detail))
+        if not all(ok for ok, _ in res.values()):
+            raise SystemExit(1)
 
 
 def main(argv=None):
@@ -370,6 +405,9 @@ def main(argv=None):
     rig_args(s)
     s.add_argument("--qc", choices=("flag", "fail", "off"),
                    help="the provider's check of the packaged take: record it (flag, default), fail the job, or skip")
+    s.add_argument("--qc-round", type=int,
+                   help="pin the capture to the game's QC round N (recorded in the take; the round's commit should be "
+                        "checked out, docs/QC_LOOP.md 'Captures pinned to a round')")
     s.add_argument("--location", action="append", default=[], help="location id (repeatable)")
     s.add_argument("--all", action="store_true", help="every location (of --game, if given)")
     s.add_argument("--game")
@@ -498,6 +536,9 @@ def main(argv=None):
         p.add_argument("--agent-cmd", help="any other reviewer command: it gets the prompt on stdin and QC_* variables")
         p.add_argument("--max-passes", type=int,
                        help="passes of one reviewer (its claude session resumed) while its coverage has gaps (default 6)")
+        p.add_argument("--sandbox", choices=("auto", "bwrap", "none"),
+                       help="reviewers in bubblewrap (auto: on Linux, the claude reviewer; docs/QC_LOOP.md)")
+        p.add_argument("--bwrap", help="the bubblewrap program (default: bwrap on PATH, else the Steam runtime's srt-bwrap)")
 
     def s3_opts(p):
         p.add_argument("--s3-root", help="where rounds are exchanged (default s3://.../transfer-qc)")
@@ -541,6 +582,33 @@ def main(argv=None):
     p.add_argument("round", type=int)
     p.add_argument("--dest", help="a folder instead of S3")
     s3_opts(p)
+    p = qs.add_parser("watch", help="the reviewer daemon: reviews every queued round, for good (process-host run qc-review)")
+    agent_opts(p)
+    p = qs.add_parser("site", help="the QC site (process-host run qc-site); --url: how to reach it")
+    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--host", default="0.0.0.0")
+    p.add_argument("--url", action="store_true", help="print where the running site is and how to forward it")
+    p = qs.add_parser("import", help="earlier rounds (out/qc_out, out/qc_in) into out/qc, with each game's ledger")
+    p.add_argument("--no-queue", action="store_true", help="do not queue each game's newest unreviewed round")
+    p = qs.add_parser("human-import", help="a QC site submission into the ledger (the site does this itself)")
+    p.add_argument("file")
+    p = qs.add_parser("triage", help="the master session's triage of one finding, into the ledger")
+    p.add_argument("game")
+    p.add_argument("id")
+    p.add_argument("--status", required=True, choices=("fixed", "open", "not_a_fault"))
+    p.add_argument("--note")
+    p.add_argument("--round", type=int, help="the round the triage is of (default: the finding's last round)")
+    p.add_argument("--commit", help="the commit of the fix")
+    p.add_argument("--close", action="store_true", help="close the finding (by design; a reviewer then sees it no more)")
+    p = qs.add_parser("ledger", help="every finding of a game, with its status, Nathan's verdict and the triage")
+    p.add_argument("game")
+    p.add_argument("--json", action="store_true")
+    p = qs.add_parser("events", help="events the master session has not handled (reviews done, Nathan's submissions)")
+    p.add_argument("--done", nargs="*", help="mark these event files handled")
+    p.add_argument("--note", help="with --done: what was done")
+    p = qs.add_parser("sandbox-check", help="prove the reviewers' sandbox on this node (and a one-line claude -p in it)")
+    agent_opts(p)
+    p.add_argument("--no-claude", action="store_true", help="the file and process checks only")
     s.set_defaults(fn=cmd_qc)
 
     a = ap.parse_args(argv)
