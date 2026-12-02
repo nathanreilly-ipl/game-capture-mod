@@ -28,16 +28,45 @@ async function api(path, opts) {
 }
 
 // --- lightbox ---------------------------------------------------------------------------------
+// Any picture opens here at the size of the window; a click on it shows it at its actual size
+// (scroll to move about), the arrows step through the group it came from (a finding's pictures,
+// a take's sheets, a camera's clip frames), Esc or a click beside it closes it.
 const box = document.getElementById("lightbox");
-function zoom(url, cap) {
-  box.querySelector("img").src = url;
-  box.querySelector(".cap").textContent = cap || "";
+const boxImg = box.querySelector(".lb-stage img"), boxCap = box.querySelector(".cap"), boxOpen = box.querySelector(".lb-open");
+const LB = { list: [], i: 0 };
+function zoom(url, cap, list) {
+  LB.list = (list && list.length) ? list : [{ url, cap }];
+  LB.i = Math.max(0, LB.list.findIndex(x => x.url === url));
+  showZoom();
   box.hidden = false;
+  box.focus();
 }
-box.addEventListener("click", () => { box.hidden = true; box.querySelector("img").src = ""; });
-document.addEventListener("keydown", e => { if (e.key === "Escape") box.hidden = true; });
-const img = (url, cap, cls) => el("figure", {}, el("img", { src: url, loading: "lazy", alt: cap || "", class: cls,
-  onclick: () => zoom(url, cap) }), cap ? el("figcaption", { text: cap }) : null);
+function showZoom() {
+  const it = LB.list[LB.i];
+  box.classList.remove("actual");
+  boxImg.src = it.url;
+  boxCap.textContent = (it.cap || it.url.split("/").pop()) + (LB.list.length > 1 ? `  (${LB.i + 1}/${LB.list.length})` : "");
+  boxOpen.href = it.url;
+  box.classList.toggle("single", LB.list.length < 2);
+}
+function stepZoom(d) { if (LB.list.length > 1) { LB.i = (LB.i + d + LB.list.length) % LB.list.length; showZoom(); } }
+function closeZoom() { box.hidden = true; boxImg.removeAttribute("src"); }
+box.tabIndex = -1;
+boxImg.addEventListener("click", e => { e.stopPropagation(); box.classList.toggle("actual"); });
+box.querySelector(".lb-stage").addEventListener("click", e => { if (e.target === e.currentTarget) closeZoom(); });
+box.querySelector(".lb-close").addEventListener("click", closeZoom);
+box.querySelector(".lb-prev").addEventListener("click", () => stepZoom(-1));
+box.querySelector(".lb-next").addEventListener("click", () => stepZoom(1));
+document.addEventListener("keydown", e => {
+  if (box.hidden) return;
+  if (e.key === "Escape") closeZoom();
+  else if (e.key === "ArrowLeft") { e.preventDefault(); stepZoom(-1); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); stepZoom(1); }
+});
+// a picture in a group: group is [{url, cap}, ...] the arrows step through
+const img = (url, cap, cls, group) => el("figure", {}, el("img", { src: url, loading: "lazy", alt: cap || "", class: cls,
+  title: "click to enlarge", onclick: () => zoom(url, cap, group) }), cap ? el("figcaption", { text: cap }) : null);
+const gallery = items => { const g = items.map(x => ({ url: x.url, cap: x.cap })); return g.map(x => img(x.url, x.cap, null, g)); };
 
 // --- drafts -----------------------------------------------------------------------------------
 const draftKey = () => `qc-draft:${S.game}:${S.round}`;
@@ -176,7 +205,8 @@ function frameViewer(t) {
     pic.src = f.url;
     label.textContent = `${f.name} · clip frame ${f.frame}` + (f.world_time_s !== undefined && f.world_time_s !== null ? ` · world ${fmt(f.world_time_s, 4)} s` : "") +
       (f.wall_time ? ` · ${f.wall_time}` : "") + `  (${+slider.value + 1}/${list.length})`;
-    pic.onclick = () => zoom(f.url, label.textContent);
+    pic.onclick = () => zoom(f.url, null, list.map(x => ({ url: x.url, cap: `${x.name} · clip frame ${x.frame}` +
+      (x.world_time_s !== undefined && x.world_time_s !== null ? ` · world ${fmt(x.world_time_s, 4)} s` : "") })));
   };
   const pick = () => {
     list = t.frames.filter(f => f.camera === sel.value).sort((a, b) => (a.frame - b.frame) || a.name.localeCompare(b.name));
@@ -201,14 +231,14 @@ function renderTake(t, open) {
     t.videos.length ? [el("h4", { text: "Videos" }), el("div", { class: "grid big" }, t.videos.map(u => el("figure", {},
       el("video", { src: u, controls: true, muted: true, loop: true, preload: "metadata", playsinline: true }), el("figcaption", { text: u.split("/").pop() }))))] : null,
     el("h4", { text: "Metrics" }), metricsTable(t),
-    t.metric_images.length ? el("div", { class: "grid" }, t.metric_images.map(x => img(x.url, x.name))) : null,
+    t.metric_images.length ? el("div", { class: "grid" }, gallery(t.metric_images.map(x => ({ url: x.url, cap: x.name })))) : null,
     el("h4", { text: "Frames" }), frameViewer(t),
-    t.sheets.length ? [el("h4", { text: "Sheets" }), el("div", { class: "grid big" }, t.sheets.map(u => img(u, u.split("/").pop())))] : null,
-    t.evidence.length ? [el("h4", { text: "Evidence" }), el("div", { class: "grid big" }, t.evidence.map(x => img(x.url, x.name)))] : null,
+    t.sheets.length ? [el("h4", { text: "Sheets" }), el("div", { class: "grid big" }, gallery(t.sheets.map(u => ({ url: u, cap: u.split("/").pop() }))))] : null,
+    t.evidence.length ? [el("h4", { text: "Evidence" }), el("div", { class: "grid big" }, gallery(t.evidence.map(x => ({ url: x.url, cap: x.name }))))] : null,
     Object.keys(t.evidence_text || {}).length ? Object.entries(t.evidence_text).map(([n, txt]) => el("details", {}, el("summary", { text: n }), el("pre", { text: txt || "" }))) : null,
     npc ? [el("h4", { text: "People, animals, vehicles" }),
       el("div", { class: "meta", text: `${npc.tracks} tracks within ${npc.reach_m || "?"} m · flags ${JSON.stringify(npc.flag_counts || {})} · ${npc.overlaps} overlapping pairs · ${npc.close_to_camera} close to a camera` }),
-      npc.images.length ? el("div", { class: "grid big" }, npc.images.map(x => img(x.url, x.name))) : null,
+      npc.images.length ? el("div", { class: "grid big" }, gallery(npc.images.map(x => ({ url: x.url, cap: x.name })))) : null,
       npc.by_track.some(x => x.flags.length) ? el("table", {}, el("tr", {}, ["track", "kind", "clip frames", "path m", "m/s", "flags"].map(h => el("th", { text: h }))),
         npc.by_track.filter(x => x.flags.length).map(x => el("tr", {}, el("td", { text: x.track }), el("td", { text: x.kind }),
           el("td", { text: (x.frames || []).join("–") }), el("td", { class: "num", text: fmt(x.path_m, 2) }), el("td", { class: "num", text: fmt(x.mean_speed_m_s, 2) }),
@@ -264,7 +294,8 @@ function findingCard(f, e) {
     el("div", { class: "meta", text: [takeTitle, (f.cameras || []).join(", "), (f.clip_frames || []).length ? "clip frames " + f.clip_frames.join(", ") : ""].filter(Boolean).join(" · ") }),
     el("div", { class: "what", text: f.what || "" }),
     f.suspected_cause ? el("div", { class: "meta", text: "Suspected cause: " + f.suspected_cause }) : null,
-    (f.image_urls || []).length ? el("div", { class: "thumbs" }, f.image_urls.map(u => el("img", { src: u, loading: "lazy", alt: "", onclick: () => zoom(u, u.split("/").pop()) }))) : null,
+    (f.image_urls || []).length ? el("div", { class: "thumbs" }, f.image_urls.map((u, i, all) => el("img", { src: u, loading: "lazy", alt: "", title: "click to enlarge",
+      onclick: () => zoom(u, null, all.map(v => ({ url: v, cap: `${f.id || "finding"} · ${v.split("/").pop()}` }))) }))) : null,
     f.evidence && (f.evidence.numbers || (f.evidence.tool_runs || []).length) ? el("details", {}, el("summary", { class: "meta", text: "Evidence" }),
       f.evidence.numbers ? el("div", { class: "meta", text: f.evidence.numbers }) : null,
       (f.evidence.tool_runs || []).map(r => el("pre", { text: `${r.command}\n${String(r.output || "").slice(0, 1500)}` }))) : null,

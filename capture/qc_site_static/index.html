@@ -17,7 +17,13 @@
   <main id="round"><p class="muted pad">Choose a game and a round.</p></main>
   <aside id="review" aria-label="Findings and your review"></aside>
 </div>
-<div id="lightbox" hidden><img alt=""><div class="cap"></div></div>
+<div id="lightbox" hidden role="dialog" aria-modal="true" aria-label="Enlarged image">
+  <div class="lb-bar"><span class="cap"></span><span class="lb-actions"><span class="lb-hint muted">click the picture: actual size · ←/→: next · Esc: close</span>
+    <a class="lb-open" target="_blank" rel="noopener">open in a new tab</a><button class="lb-close" type="button" aria-label="Close">✕</button></span></div>
+  <div class="lb-stage"><img alt=""></div>
+  <button class="lb-nav lb-prev" type="button" aria-label="Previous image">‹</button>
+  <button class="lb-nav lb-next" type="button" aria-label="Next image">›</button>
+</div>
 <script src="/static/app.js"></script>
 </body>
 </html>
