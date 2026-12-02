@@ -202,6 +202,11 @@ class KcdAdapter(Adapter):
     name = "kcd"
     capabilities = frozenset({"obstacles", "raycast"})
     min_fps = 20
+    # The first step after the hold is a jolt: grass by the lens re-seats between clip frames 1 and 2
+    # (Sasau, first-step change 2.4x the later ones) and two walking guards covered 3.0-3.55 m/s in it
+    # against 1.2-2.2 after (QC round 4, kcd-019/013, 2026-12-02): the take loop steps this many
+    # times before clip frame 1 (capture/runner.py), as The Witcher 3's does
+    preroll_steps = 10
 
     def __init__(self, settings=None):
         super().__init__(dict(DEFAULTS, **(settings or {})))
