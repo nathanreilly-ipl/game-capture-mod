@@ -34,8 +34,19 @@ from 66% of the frame. Rendering at 3840x2160 (adapter setting render_size, and
 Exposure: auto-exposure adapts to every view, so along a sweep the brightness of the whole frame
 went up and down (Nathan, first near sweep). The engine option Rendering/ForcedExposureAvgLum
 fixes it: two poses that auto-exposure both brought to about 48 of 255 read 39.9 and 24.7 at
-one forced value. A take is locked to the value that reproduces its first shot's brightness,
-found by bisection (_lock_exposure), and auto-exposure comes back when the subject is shown.
+one forced value. Until 2026-12-02 a take was locked to the value that reproduces its first shot's
+brightness, found by bisection (_lock_exposure, lock_exposure True). That lock has a floor: past a
+forced value of about 10 the frame hardly darkens, so in bright places it could not reach what
+auto-exposure gave (QC round 5: Badlands locked at 173 for auto's 160, Kabuki 78.6 for 69.3, both at
+the top of the search; cyberpunk-004/007/019), and a first shot brighter than the rest of the rig
+left the rest dark (Cherry: 47.9 at the first shot, 18-25 over half the sweep; cyberpunk-010).
+The held real-time clock holds auto-exposure itself: with no forced value, after 300 frames on views
+from 55 to 196 of 255 the target view read 115.7 and 116.0 against 115.25 (tools/exposure_check.py,
+Badlands, 2026-12-02; differences of 1.4-2.1 are path-tracing noise). So a take now meters
+(lock_exposure "meter", _meter_exposure): the brightness of up to meter_views of its views at one
+forced value, the view of the median brightness chosen, auto-exposure let settle there, then the
+clock held: every view of the take gets the exposure auto-exposure gives the rig's middle view.
+Auto-exposure comes back when the subject is shown.
 
 Settle: path tracing gathers light over many frames. After a cut, captures 40 frames apart
 differed by 3.7 levels of 255 (frames 5 to 40), 1.9 (40 to 80), 1.5 (80 to 120), 1.2 (120 to 160)
@@ -119,7 +130,12 @@ Settings (job settings "adapter"):
     output_size     the size of a captured frame ([2560, 1440])
     render_vfov     the vertical field of view everything is rendered at, degrees. A take sets it
                     to its widest camera (prepare_take) and a preview to its own; 76 otherwise
-    lock_exposure   hold the exposure of a take at what auto-exposure gave its first shot (True)
+    lock_exposure   how a take's exposure is held: "meter" (auto-exposure settled on the median-bright
+                    of meter_views of the take's views, held by the held real-time clock; needs
+                    hold_clock), True (a forced value reproducing the first shot, by bisection: the
+                    method until 2026-12-02), False (auto-exposure as the first shot left it, held by
+                    the clock). Default "meter"
+    meter_views     views of the take metered for lock_exposure "meter" (7, spread over its shots)
     accumulate      frames averaged into each shot (8), accumulate_gap frames apart (4): the path
                     tracer's noise differs from frame to frame, so a shot of one frame flickers
                     against its neighbours in a sweep, most in reflections. 8 instead of 4 (2026-11-24,
@@ -167,7 +183,7 @@ DEFAULTS = {"settle": 120, "first_settle": 240, "clock_settle": 240, "park_depth
             "step_dilation": 0.1, "check_settings": True, "pose_tolerance_m": 0.005,
             "render_size": [2560, 1440], "output_size": [2560, 1440], "render_vfov": 76.0,
             "weather": "24h_weather_sunny", "devices_off_m": 60.0,
-            "lock_exposure": True, "accumulate": 8, "accumulate_gap": 4, "hold_clock": True, "clock_scale": 0.0002, "lock_white_point": True}
+            "lock_exposure": "meter", "meter_views": 7, "accumulate": 8, "accumulate_gap": 4, "hold_clock": True, "clock_scale": 0.0002, "lock_white_point": True}
 
 
 def _rz(deg):
@@ -316,6 +332,9 @@ class CyberpunkAdapter(Adapter):
         widest = max(float(s["vfov_deg"]) for st in shots["steps"] for s in st["shots"])
         self.settings["render_vfov"] = widest
         self._set_render_fov()
+        every = [s for st in shots["steps"] for s in st["shots"] if all(k in s for k in ("pos", "right", "fwd", "up"))]
+        n = max(1, int(self.settings.get("meter_views") or 7))
+        self._meter_shots = [every[int(round(i * (len(every) - 1) / max(n - 1, 1)))] for i in range(min(n, len(every)))]
 
     def _set_render_fov(self):
         """The one field of view everything is rendered at; it only arrives while the world runs."""
@@ -524,7 +543,10 @@ class CyberpunkAdapter(Adapter):
         self.frozen = True
         if st.get("frozen") != "1" or float(st.get("dilation", 1)) > 1e-5:
             raise AdapterError("the world is not held: time dilation %s" % st.get("dilation"))
-        if self.settings.get("lock_exposure"):
+        mode = self.settings.get("lock_exposure")
+        if mode == "meter" and self.settings.get("hold_clock") and getattr(self, "_meter_shots", None):
+            self._meter_exposure(first_shot)
+        elif mode:
             self._lock_exposure()
         if self.settings.get("lock_white_point") and os.path.exists(os.path.join(self.dlss5.folder, "OptiScaler.asi")):
             # DLSS 5's automatic white point follows each view like an auto-exposure: hold what it
@@ -556,6 +578,34 @@ class CyberpunkAdapter(Adapter):
         os.remove(p)
         return v
 
+    METER_LUM = 10.0     # the forced average luminance the views are compared at (the forced range's floor)
+
+    def _meter_exposure(self, first_shot):
+        """Auto-exposure settled on the median-bright of the take's metering views, then held by the
+        held real-time clock (see Exposure in the module notes): the views compared at one forced
+        exposure, the chosen one given first_settle frames of auto-exposure, the camera back at the
+        first shot."""
+        shots = self._meter_shots
+        self.sess.cmd("option", "set Rendering ForcedInstantAutoExposure true")
+        self.sess.cmd("option", "set Rendering ForcedExposureAvgLum %.6f" % self.METER_LUM)
+        bright = []
+        for sh in shots:
+            self._pose(sh["pos"], sh["right"], sh["fwd"], sh["up"], sh["vfov_deg"])
+            bright.append(self._brightness(12))
+        self.sess.cmd("option", "set Rendering ForcedExposureAvgLum -1.0")
+        self.sess.cmd("option", "set Rendering ForcedInstantAutoExposure false")
+        order = sorted(range(len(bright)), key=lambda i: bright[i])
+        pick = order[len(order) // 2]
+        sh = shots[pick]
+        self._pose(sh["pos"], sh["right"], sh["fwd"], sh["up"], sh["vfov_deg"])
+        self.sess.cmd("wait", int(self.settings["first_settle"]), timeout=120)
+        auto = self._brightness(1)
+        self.exposure = {"mode": "meter", "held_by": "the held real-time clock", "metered_at": self.METER_LUM,
+                         "views": [sh2.get("name") for sh2 in shots], "view_brightness": [round(b, 2) for b in bright],
+                         "chosen": sh.get("name"), "brightness_auto": round(auto, 2)}
+        s = first_shot
+        self._pose(s["pos"], s["right"], s["fwd"], s["up"], s["vfov_deg"])
+
     def _lock_exposure(self):
         """Fixes the exposure at what auto-exposure has settled on for the current view: the
         forced average luminance that gives the same frame brightness, by bisection (a larger
@@ -585,7 +635,9 @@ class CyberpunkAdapter(Adapter):
         self.sess.cmd("wait", int(self.settings["settle"]), timeout=120)
 
     def _unlock_exposure(self):
-        if self.exposure:
+        if self.exposure and self.exposure.get("mode") == "meter":
+            self.exposure = None        # nothing forced: auto-exposure runs again with the clock
+        elif self.exposure:
             self.sess.cmd("option", "set Rendering ForcedExposureAvgLum -1.0")
             self.sess.cmd("option", "set Rendering ForcedInstantAutoExposure false")
             self.exposure = None

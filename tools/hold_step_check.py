@@ -112,6 +112,7 @@ def main():
     ap.add_argument("--key", help="a key the adapter presses once the session is open (RDR2's ReShade preset shortcuts: F15 = ray tracing off)")
     ap.add_argument("--key-after", help="the key pressed at the end to undo it (RDR2: F14)")
     ap.add_argument("--label", default="")
+    ap.add_argument("--start", action="store_true", help="start the game if it is not running (the adapter's unattended start)")
     a = ap.parse_args()
     out = os.path.join(paths.OUT, "checks", "hold_step", "_".join(x for x in (stamp(), a.game, a.label) if x))
     os.makedirs(out)
@@ -120,7 +121,7 @@ def main():
     settle = a.settle or int(adapter.settings.get("settle", 40))
     report = {"game": a.game, "location": a.location, "settle": settle, "gap": a.gap, "fps": a.fps, "key": a.key,
               "settings": settings_arg(a.set), "started": time.strftime("%Y-%m-%dT%H:%M:%S")}
-    adapter.ensure_ready(restart=False)
+    adapter.ensure_ready(restart=a.start)
     adapter.open()
     key, key_after = a.key, a.key_after
     if key:   # e.g. a ReShade preset shortcut (RDR2: F15 = Reality Redemption 2 off), pressed after the session opens
