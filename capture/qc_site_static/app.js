@@ -69,6 +69,7 @@ async function refreshIndex() {
     document.getElementById("status").textContent = "cannot reach the site: " + e.message;
     return;
   }
+  document.getElementById("status").textContent = "updated " + new Date().toLocaleTimeString();
   const h = fromHash();
   const games = S.index.games;
   if (!S.game) S.game = (games.find(g => g.game === h.game) || games[0] || {}).game || null;
@@ -83,7 +84,6 @@ async function refreshIndex() {
     const r = g.rounds.find(x => x.round === S.round);
     if (r && S.view && r.changed > (S.view.changed || 0) + 0.5) await openRound(S.round, true);
   }
-  document.getElementById("status").textContent = "updated " + new Date().toLocaleTimeString();
 }
 function renderTabs() {
   const t = document.getElementById("tabs");

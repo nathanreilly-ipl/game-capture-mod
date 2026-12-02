@@ -11,17 +11,16 @@ layout. The pictures are training data that stands in for real footage. Three th
 everything else (next section), and most of the work of a new game goes into proving them in that
 game.
 
-**Who does what (Nathan, 2026-11-24).**
-- The **Windows** session brings a game to a working first worker capture, scouting and iteration
-  tools, with an initial set of photorealism mods and a clean-slate install (section 2).
-- The **CoreWeave** session owns visual iteration from there, for every game: look settings,
-  consistency fixes, retakes.
-- The two meet in the **QC loop** (`docs/QC_LOOP.md`, section 6). CoreWeave sends a game's previews
-  and QC data over S3, reviewer agents on Windows (`capture qc`) report faults in six categories and
-  game-specific things with no real counterpart (plausibility), and
-  CoreWeave triages and fixes.
-- For now the Windows session mediates: it runs its side's transfers, commits and pushes its own
-  work, and messages the CoreWeave session.
+**Who does what (Nathan, 2026-11-24; the QC loop on CoreWeave since 2026-12-02).**
+- The **Windows** session brings a new game to a working first worker capture, scouting and
+  iteration tools, with an initial set of photorealism mods and a clean-slate install (section 2),
+  on Windows so the Linux port is not a confound there.
+- The **CoreWeave** session (the master session) owns everything after that, for every game: the
+  Linux port, look settings, consistency fixes, retakes, and the **QC loop** (`docs/QC_LOOP.md`,
+  section 6): it builds a game's QC rounds, reviewer agents it runs in a sandbox (`capture qc
+  watch`) report faults in six categories and plausibility, Nathan reviews on the QC site (`capture
+  qc site`), every finding is kept in the game's ledger, and the master session triages and fixes.
+  The runbook it follows is the last section of `docs/QC_LOOP.md`.
 
 ## 1. What a capture must be
 
@@ -153,9 +152,11 @@ capture/                 game-agnostic: CLI, locations, scout, scene (rays), pro
                          shot lists, take loop (runner.py), per-shot picture check (checks.py),
                          obstacles policy, packaging, sheets, folder queue, worker
 capture/adapter.py       THE contract a game implements (read it first)
-capture/qc.py            the QC loop's reviewing side (`capture qc`): rounds pulled from S3, a first-in
-                         first-out queue of reviewer agents (headless Claude Code, max_agents at
-                         once), findings with ids kept across rounds, report.md, feedback pushed back
+capture/qc.py            the QC loop (`capture qc`): the reviewer daemon (watch: a first-in first-out
+                         queue of sandboxed headless Claude Code reviewers), findings with ids kept
+                         across rounds in each game's ledger, report.md, Nathan's submissions, events
+capture/qc_sandbox.py    the reviewers' bubblewrap sandbox (`capture qc sandbox-check` proves it)
+capture/qc_site.py       the QC site (`capture qc site`) and its page (capture/qc_site_static/)
 capture/adapters_registry.py   game name -> adapter class
 capture/install/         installer framework: steps with status/apply/record, lockfiles, file
                          sources by sha256, verify, docs; install/__init__.py registers games
@@ -183,10 +184,12 @@ tools/                   game-agnostic comparison tools: preset_ab, upscaler_ab/
                          hold_step_check (live), temporal_flicker, vignette_check, clip_strip
 docs/VISUAL_CHECKS.md    every visual and scene-consistency fault found so far, how to check it
                          (tool and number), how each game fixed it: the list for every new game
-docs/QC_LOOP.md          the QC loop: six categories and plausibility, roles, per-game rounds, S3 layout, findings
+docs/QC_LOOP.md          the QC loop: categories, roles, rounds, reviews, the sandbox, the ledger, the site,
+                         events, running it under process-host, and the master session's runbook
 docs/qc/reviewer.md      the reviewer agents' prompt (the category definitions word for word)
 tests/                   no-game tests: test_install.py (sandboxed plans), test_obstacle_policy.py,
-                         test_providers.py, test_qc.py (the QC loop with a stand-in reviewer);
+                         test_providers.py, test_qc.py (the QC loop and its ledger with a stand-in
+                         reviewer), test_qc_site.py (the QC site), test_qc_tools.py;
                          run each with `uv run --project . python tests/<file>`
 out/                     everything produced (gitignored): mods, locations, queue, takes, probes,
                          install records, config.json (game folders); CAPTURE_OUT moves it
@@ -428,10 +431,11 @@ Run these at several kinds of places (dense city with screens and signs, interio
 markets, open land, water, night) and whenever a visual setting, mod or adapter change could
 affect them. Keep the reports under `out/probes/` or `out/checks/`.
 
-Beyond the numbers, every game in the QC loop (`docs/QC_LOOP.md`) is reviewed by agents in rounds:
-each round's previews and QC data go through six categories (geometry, lighting and NPCs, each for
-continuity and accuracy) and plausibility (game-specific things with no real counterpart), and the
-findings go back for fixes. A tool that reads a take's files and
+Beyond the numbers, every game in the QC loop (`docs/QC_LOOP.md`) is reviewed in rounds, by agents
+and by Nathan on the QC site: each round's previews and QC data go through six categories
+(geometry, lighting and NPCs, each for continuity and accuracy) and plausibility (game-specific
+things with no real counterpart), every finding is kept in the game's ledger, and the master
+session triages and fixes. A tool that reads a take's files and
 helps find a fault belongs under `tools/`, with its line in VISUAL_CHECKS.md's table of tools, so
 that reviewers can run it.
 
@@ -531,10 +535,11 @@ uv run --project . python -m adapters.cyberpunk.probes.clock_probe --location <i
 - Ask the person you work for before downloading any third-party file (name, source, size), before
   anything that raises an administrator prompt (`install --only machine`), and before committing
   or pushing. Commit messages are brief conventional subjects (`feat: ...`, `fix: ...`). Within the
-  QC loop, each session's commits and pushes of its own loop work are part of the loop (Nathan,
+  QC loop, the master session's commits and pushes of its loop work are part of the loop (Nathan,
   2026-11-24; `docs/QC_LOOP.md`).
 - Exchanges between the machines go only under `s3://data-interns/nathan.reilly/transfer-*`, and
-  the receiving side deletes what it copied. QC rounds use `transfer-qc/<game>/round-NN/`.
+  the receiving side deletes what it copied. (QC rounds no longer travel: the loop runs on
+  CoreWeave since 2026-12-02.)
 - Story mode and offline only; never start online modes or touch anti-cheat beyond what the
   install documents.
 - Several agent sessions may share one PC. Before starting a game, check Steam's

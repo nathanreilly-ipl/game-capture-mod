@@ -1,32 +1,32 @@
-# The QC loop: agent review of every game's captures, in rounds
+# The QC loop: every game's captures reviewed in rounds
 
-Agreed with Nathan, 2026-11-24. Two machines, each with its own agent session:
+Since 2026-12-02 the whole loop runs on CoreWeave (Nathan): captures, reviews, fixes. A game goes
+round by round: the master session fixes faults in its captures and builds a round; reviewer agents
+go through it for every fault in seven categories; Nathan reviews it on the QC site as he likes; the
+master session triages what they found and fixes it; the next round shows whether the fixes held.
+Every finding lives in the game's ledger across its rounds, so nothing found is lost between rounds.
 
-- **CoreWeave** (the Linux node, the capturing machine): owns visual iteration for every game since
-  2026-11-24. It fixes faults in a game's captures, retakes them, and sends their previews and QC
-  data.
-- **Windows** (the PC, the reviewing machine): brings new games to a working first worker capture,
-  scouting, iteration tools and an initial set of photorealism mods, and runs the QC reviews:
-  `capture qc` spawns reviewer agents and collects their findings.
+Before 2026-12-02 the reviews ran on the Windows PC and rounds travelled over S3 (rounds up to RDR2
+1, GTA V 3, Cyberpunk 4, The Witcher 3 6, KCD 1); `capture qc import` brought them and their
+findings into the ledger (see "History").
 
-For now the Windows session mediates every exchange:
-- it runs the S3 transfers on its side and its own commits and pushes;
-- it talks to the CoreWeave session through Claude's cross-session messages.
+## Who does what
 
-Automatic back-and-forth, with no session in the middle, is in BACKLOG.
-
-## Goal
-
-Each game Nathan picks goes through its own loop:
-1. The CoreWeave session fixes faults in the game's captures and sends their previews and QC data
-   over S3.
-2. A reviewer agent on Windows goes through them for every fault in six categories, and for plausibility, using the
-   repository's QC tools, and its findings go back over S3.
-3. CoreWeave fixes, retakes and sends new previews.
-
-Each game repeats this for the number of rounds Nathan sets for it, independently of the other
-games. Round 1 of every game is its state when the loop started: the previews of the takes that
-existed then.
+- **Nathan:** chooses the games and how many rounds each gets; reviews any round on the QC site
+  (agree, disagree or can't tell on each finding, a comment, done to close it, findings of his own);
+  his word on what is a fault and what matters is final, but a verdict from a quick look does not
+  overrule a reviewer that later finds more evidence (see "The ledger").
+- **The master session** (the CoreWeave Claude Code session; under the claude-code process host when
+  Nathan runs it there): captures, fixes, commits and pushes; builds rounds; triages every finding
+  and every submission of Nathan's; keeps the tools, the prompt and this document right. Its runbook
+  is the last section.
+- **Reviewer agents:** headless Claude Code (`claude -p`, Sonnet by default), started by the
+  reviewer daemon (`capture qc watch`), one per round, at most two at once, each in its own sandbox.
+  They read the round's data, run the QC tools on it and write findings; they never touch a game,
+  the repository or anything outside their round's `feedback/`.
+- **The Windows session:** brings new games to a first working capture (scripts, scouting, an
+  initial set of photorealism mods, a clean-slate install), so the Linux port is not a confound
+  there. It takes no part in reviews any more.
 
 ## The categories
 
@@ -39,293 +39,253 @@ category, plausibility, stands on its own.
 | **Lighting** | exposure changes, shadow, light or texture flicker, lighting changing faster than real light could | incorrect or missing shadows, unlit sources, mislit surfaces, cut-off screen-space reflections, noise, washed-out colours, wrong exposure |
 | **NPC** (people, animals, vehicles) | abrupt stops, animation or pathfinding glitches, implausible motion (a cart lifting off) | behaviour with no plausible reason, especially reacting to the hidden player |
 
-The full definitions, which every reviewer gets word for word, are in `docs/qc/reviewer.md` (the
-reviewer's prompt), the one place they are kept. In findings the categories are written
-`geometry_continuity`, `geometry_accuracy`, `lighting_continuity`, `lighting_accuracy`,
-`npc_continuity`, `npc_accuracy`, `plausibility`.
+**Plausibility** (Nathan, 2026-11-25): anything hyper-specific to the game's world that does not
+exist, or is very uncommon, in real life (Death Stranding: chiral growths, beacons into the sky,
+holograms, signs). The captures stand in for real footage, so such things are cut where the game
+allows (AGENTS.md section 1); reviewers report what is still in view.
 
-**Plausibility** (Nathan, 2026-11-25): anything in the scene hyper-specific to the game's world
-that does not exist, or is very uncommon, in real life (Death Stranding: chiral growths with black
-particles, beacons of light into the sky, holograms, the game's signs). The captures stand in for
-real footage, so such things are cut from them where the game allows (AGENTS.md section 1,
-"Plausible"); reviewers report what is still in view.
+The full definitions, word for word as every reviewer gets them, are in `docs/qc/reviewer.md`, the
+one place they are kept. In data they are written `geometry_continuity`, `geometry_accuracy`,
+`lighting_continuity`, `lighting_accuracy`, `npc_continuity`, `npc_accuracy`, `plausibility`.
 
-## Roles
-
-- **Nathan:** chooses which games take part, their starting order, and the number of rounds per
-  game.
-- **CoreWeave session:**
-  - surveys and builds QC tools;
-  - captures, fixes, commits and pushes (pushes are part of the loop: Nathan, 2026-11-24);
-  - chooses and uploads each game's QC data;
-  - triages findings.
-- **Windows session (orchestrator):**
-  - pulls the repository and each game's round;
-  - keeps the QC queue and runs the reviewers (`capture qc`);
-  - uploads each game's feedback as soon as its QC ends, and tells CoreWeave;
-  - adds round summaries to the work-docs page.
-- **Reviewers:** agents started by `capture qc` as separate processes, one per game QC.
-  - By default headless Claude Code (`claude -p`) on Sonnet, at most two at once. The model, the
-    number at once and the command are this machine's settings (`capture qc config`).
-  - Each covers all seven categories over every previewed take of its game in that round, and all the
-    QC data sent for it.
-  - They read images and logs and run the QC tools under `tools/` on that data. They never touch a
-    game.
-
-## Games, queues and order
-
-- **Each game is in exactly one state at a time:** in QC (queued or running on Windows) or in fixes
-  (on CoreWeave). That is the only lock. A game in fixes is never in QC, and the reverse.
-- **Games are independent.** Each has its own round counter, its own S3 folder and its own
-  feedback. Different games can be in different rounds at the same moment.
-- **Nathan's starting order** is the order games enter the loop. CoreWeave starts their first fixes
-  in that order, and the first QCs queue on Windows in that order.
-- **After the start, events drive the order:**
-  - a game enters the QC queue when its previews arrive;
-  - it leaves QC, and its feedback goes back, the moment its reviewer finishes;
-  - CoreWeave takes up a game's fixes when its feedback arrives, in whatever order it judges best
-    (the node runs one game at a time on the shared Steam account).
-- **The Windows QC queue** is first in, first out, with `max_agents` reviewer slots (2 by default).
-  A game whose previews arrive while every slot is busy waits for the first free one.
-
-Example, with the starting order RDR2 → GTA V:
+## Where everything is
 
 ```
-RDR2:  fixes1 ─► QC1 ──────────────────► fixes2 ...
-GTAV:     fixes1 ─► QC1 ─► fixes2 ─► QC2 ─► ...
+out/qc/state.json                     each game's state, round, id counter, reviewer session id
+out/qc/<game>/ledger.json             every finding of the game, across rounds (the authority)
+out/qc/<game>/round-NN/               a round, as tools/qc_round.py built it
+    manifest.json                     game, round, commit, takes, what changed, tools new
+    <location>__<stamp>/              one take: logs, raw/ (JPEG), videos/, sheets/, metrics/, evidence/
+    feedback/known_findings.json      the open findings the reviewer was asked about (from the ledger)
+    feedback/prompt.md                the reviewer's prompt as given
+    feedback/findings.json            the reviewer's findings, ids given, carried, problems
+    feedback/report.md                the same for reading
+    feedback/human_findings.json      Nathan's own findings for this round
+    feedback/agent_output*.json, agent_stderr.log, work/   the reviewer's passes and evidence
+out/qc/.sandbox/<game>-round-NN/      the reviewer's sandbox home and Claude config (session files)
+out/qc_site/events/                   what the master session has to handle (*.json, handled: *.json.done)
+out/qc_site/human/<game>/round-NN/    Nathan's submissions as sent (a refused one: *.rejected)
+out/qc_site/address.json              where the site runs now (node, port)
+out/qc_site/host_logs/<job>.log       the site's and the daemon's output (process-host)
+out/qc_out/, out/qc_in/               the rounds and feedback of the Windows era (history; imported)
 ```
 
-A valid sequence of events: GTA V QC1 done, GTA V fixes1 done, RDR2 QC1 done, GTA V QC2 done, RDR2
-fixes2 done. GTA V can run ahead of RDR2 because nothing ties their rounds together.
+A game is in one state at a time (`capture qc status`): `queued` (its newest round waits for a
+reviewer), `reviewing`, `reviewed` (findings in: the master session's turn), `failed` (the reviewer
+gave no usable findings: `capture qc enqueue <game> <round> --redo`), `imported` (history only).
 
-## The loop (per game)
+## Building a round (master session)
 
-```
-CoreWeave: 0. QC tool survey and build (once for all games, before the first fixes)
-           1. fixes for this game (any tools built along the way go under tools/ too)
-           2. commit, push
-           3. this game's previews and QC data to S3, then a message to the Windows session
-Windows:   4. git pull (new tools) + capture qc pull <game> <round>
-           5. capture qc run: one reviewer for this game, with its data and the tools
-           6. capture qc push <game> <round> as soon as its QC ends, then a message to CoreWeave
-CoreWeave: 7. triage -> back to 1 for this game
-```
+1. Fix, then **commit and push**. The round records HEAD; uncommitted changes are warned about and
+   not recorded (a take made with them records `<commit>+changes` in its `take.json`).
+2. Retake the game's comparison set (below) with the fix, then:
 
-### 0. QC tool survey and build (CoreWeave, once)
+   ```bash
+   uv run --project . python tools/qc_round.py <game> <round> --takes <take> ... \
+       --notes out/qc_out/notes_<game>.json --changes "what changed since the last round, with numbers" \
+       --tools-new "tools new since the last round" [--reuse <take> ...]
+   ```
 
-Before the first fixes, the CoreWeave session reviews what reviewers will need and builds it: new
-tools under `tools/`, or improvements to existing ones (`temporal_flicker.py`, `sweep_flicker.py`,
-`clip_strip.py`, `hold_step_check.py`, `compare_sheets.py`, ...). Candidates:
+   It writes `out/qc/<game>/round-NN/`, tags the commit `qc/<game>/round-NN` and pushes the tag,
+   and queues the round; the site shows it at once and the daemon reviews it when a slot is free.
+   A round that already has findings is never rebuilt: make the next round. `--reuse` marks takes
+   sent again unchanged (sweeps that no fix touched); `--no-queue`, `--no-tag` when wanted.
+3. Per take it holds: `capture_log.jsonl`, `steps.jsonl`, `shots.json`, `take.json`, `npc_tracks.jsonl`;
+   full-resolution frames as JPEG (every camera at every clip frame of a clip; of a near sweep every
+   6th pose, the flagged ones and 30 consecutive poses); the preview videos; the sheets;
+   `metrics/` (temporal_flicker or sweep_flicker on the full take, npc_tracks with its drawings);
+   `evidence/` (qc_evidence: timestamps, strips, difference strips, crops of pops). `known` spots per
+   location come from `--notes`.
 
-- an **NPC track log**: per clip frame, each person, animal and vehicle near the rig by id, with
-  position, heading and bounding box (the adapters' `obstacles()` already returns these). It is
-  recorded at capture time; the tool reads it and flags speed and acceleration outliers, stops,
-  flying, and paths bending around the parked player's spot;
-- an **evidence tool**: time strips of one camera across clip frames, difference maps between
-  neighbouring clip frames, same-instant pairs from the near sweep, crops where metrics flag
-  something, and a timestamp table per take;
-- whatever else the survey finds useful for the categories.
+**The comparison set:** per game a fixed set of locations, each with a near sweep (345 poses at one
+held instant) and a 30-clip-frame clip (`--last-frame 30 --cameras "H_near_moving,H_near_temporal_00,
+H_near_temporal_16"`), retaken every round so rounds compare like with like.
 
-Every QC tool must run on a take's transferred data alone, with no game, on Windows as well as
-Linux. Each has a one-line entry in `docs/VISUAL_CHECKS.md` ("The tools") saying what it finds and
-which categories it serves.
+## Reviews (the reviewer daemon)
 
-### 1. Fixes (CoreWeave)
+`capture qc watch` runs for good (process-host run `qc-review`). When a game is queued and a slot is
+free it:
 
-CoreWeave fixes the game's faults from its own checks and, from round 2 on, from the triaged
-findings. It retakes the same locations and rigs (the fixed comparison set, below), so rounds
-compare like with like. Any tool it builds to find or check a fix goes under `tools/` and is
-available to every reviewer from the next QC run, whatever the game.
+1. writes `known_findings.json`: every open or unknown finding of the game first seen in an earlier
+   round (Nathan's own included), with its history, Nathan's verdict and comment, and the triage
+   note;
+2. starts the reviewer with `docs/qc/reviewer.md` filled in for the round (`capture qc prompt <game>
+   <round>` prints it), in its sandbox, with a fixed Claude session id;
+3. when the reviewer stops, reads `findings.json`: if its coverage has gaps (a take missing, "not
+   checked", or a thin note: only sheets, strips or metrics, flagged poses or full frames not
+   opened) or it left an earlier finding unaccounted for, resumes the same session with what is
+   left, up to 6 passes;
+4. then runs `capture qc report`: ids, the ledger, `report.md`, and an event for the master session.
 
-### 2. Commit and push (CoreWeave)
+A reviewer covers all seven categories over every take: the evidence tool's output, strips of every
+camera, full frames at the first, middle and last clip frames and wherever a metric points, ten
+sweep poses and the flagged ones, every person followed. Reviews take 30-90 minutes and cost about
+$1.5-3.5 each (Sonnet, the Windows era's figures). A reviewer stopped by SIGTERM (process-host
+moving the daemon to a new job) is resumed in its session when the daemon starts again; one that
+cannot be resumed is reviewed again from the start. One past `timeout_min` (240) is stopped.
 
-Fixes and tools are committed and pushed, so the Windows session gets the tools with a git pull.
+Settings (`capture qc config`, in `out/config.json`, section `qc`): `--max-agents` (2), `--model`
+(sonnet), `--max-passes` (6), `--sandbox` (auto), `--bwrap` (found), `--claude` (found),
+`--agent-cmd` (a stand-in reviewer, tests only). `capture qc run` reviews the queue once and returns
+(the daemon is the normal way); `capture qc review <game> <round>` one round now; `capture qc
+continue <game> <round>` more passes for a reviewed round.
 
-### 3. Previews and QC data to S3 (CoreWeave)
+### The reviewers' sandbox
 
-Upload to `s3://data-interns/nathan.reilly/transfer-qc/<game>/round-NN/<take>/` (NN two digits:
-`round-01`), then message the Windows session naming the game and round.
+On Linux every reviewer runs in bubblewrap (`capture/qc_sandbox.py`). Read-only: the system, the
+repository, its round's data, uv and its Pythons, the claude program. Writable: its round's
+`feedback/`, a private `/tmp`, its own Claude config folder (with the real credentials file bound
+in, so a token refresh reaches the real file). Its own user, process, IPC and host-name namespaces:
+it cannot read other processes' environments or folders, nor signal them. The network is shared
+(the reviewer must reach the API; bubblewrap cannot allow one host only). The nodes have no
+system bwrap: the Steam runtime's `srt-bwrap` is used; the container these nodes run in overlays
+parts of `/proc`, so the node's `/proc` is bound rather than mounted fresh. Its tools are
+`Read, Glob, Grep, Write, Edit, Bash(uv run *)`, with no MCP servers.
 
-**Always sent, per take:**
+`capture qc sandbox-check` proves it on the node it runs on (writes outside `feedback/` refused,
+`~/.ssh` hidden, other processes' environment unreadable, `claude -p` answering from inside):
+all passed on slurm-rtxp6000-209-091, 2026-12-02. Run it on a new kind of node or after changing
+the sandbox.
 
-- the timestamped frames: full-resolution frames of every fixed camera at every clip frame and a set
-  of near-sweep poses;
-- `capture_log.jsonl` and `steps.jsonl`, which carry each frame's clip frame and game time.
+## The ledger
 
-**CoreWeave's choice, per round:** any other data it judges would help QC, added or dropped from
-round to round. For example:
+`out/qc/<game>/ledger.json`, one entry per finding id (`<game>-NNN`, from the game's counter, the
+same for agents' and Nathan's findings), each with what was found where, its status and its history
+(per round: who said what). `capture qc ledger <game>` lists it.
 
-- preview videos and sheets (sweep, time, ring);
-- `shots.json`, `take.json`, the NPC track log;
-- metric reports, tool outputs it has already run, close-ups of a known problem spot.
+**A finding's life** (Nathan, 2026-12-02):
+- **new**: a reviewer reports it; `report` gives it the next id.
+- **open, still present**: a later reviewer reports it again with `previous_id`; the id carries on.
+- **gone**: a reviewer lists it under `gone`, with why (no longer there, or never a fault). Closed.
+- **done**: Nathan marks it done on the site. Closed.
+- **unknown**: a reviewer neither reports it again nor lists it as gone (after being sent back for
+  it). It is carried forward, and the next reviewer is told to check it first.
+- **seen again after closing**: a reviewer that reports a closed id again gets a new id, `same_as`
+  the old one, so the history stays and nothing reopens by itself.
+- Nathan's **verdicts** (agree, disagree, can't tell, with a comment) and the master session's
+  **triage** (fixed, open, not_a_fault, with a note and the fix's commit) are recorded on the entry
+  and given to the next reviewer; they do not close a finding. Only `capture qc triage ... --close`
+  does, for something by design (the rig's moving camera having no clip frame 1, say), and Nathan's
+  done. A reviewer reading "fixed" checks the fix held; reading Nathan's disagree, it weighs it
+  against what it sees and says why.
 
-It also uploads `s3://.../transfer-qc/<game>/round-NN/manifest.json` listing:
+`report` replaces a round's agent outcomes when run again, so it can be run as often as needed. The
+ledger is the authority: a round's `findings.json` is what its reviewer wrote (ids added), and a
+later verdict or close shows on the site and in the next prompt without rewriting it.
 
-- the game, the round number, the takes, and the commit they were made with (`"commit"`);
-- what data is included per take, and what was added or dropped since the last round and why;
-- what changed since the last round;
-- the tools added or changed, so the reviewer knows what is new.
+## The QC site
 
-From round 2 on it adds its triage of the last round's findings as `triage.json` beside the
-manifest.
+`capture qc site` (process-host run `qc-site`, port 8765): one page with a tab per game, its rounds
+on the left (state, finding counts, carried, Nathan's), the round in the middle (what changed,
+every take's videos, metrics with blips and flagged steps, a frame viewer per camera, sheets,
+evidence, people's tracks and events, the take's record, any other file), and on the right the
+agent findings with their ledger status, evidence thumbnails, history, Nathan's controls, the
+carried findings, and his own findings. It reads the files as they are on each request: a round
+appears when `qc_round.py` writes it, findings when `report` writes them; the page checks every
+20 seconds. Nothing is deployed.
 
-### 4. Pull (Windows)
+- **Reaching it:** `capture qc site --url` prints the node and port, and how to forward them (VS Code
+  Ports panel: `<node>:8765`; or `ssh -L 8765:<node>:8765 <login node>`). The node changes when
+  process-host moves the run to a new job; the forward must follow.
+- **Access:** a token in `~/.config/qc-site/token` (owner only), given once as `?token=...` and kept
+  as a cookie. The port is reachable from the cluster's network, hence the token.
+- **Submitting:** drafts stay in the browser until "Submit review". A submission is written to
+  `out/qc_site/human/<game>/round-NN/<stamp>.json`, taken into the ledger at once (new findings get
+  ids), and an event is written for the master session. A refused one is kept as `*.rejected` and
+  the page says why.
+- **Captures:** each game's tab has a Captures place, for capture QC (BACKLOG): production takes
+  pinned to a round, accepted or rejected.
 
-```powershell
-git pull origin master                 # the manifest's commit: the new tools
-.\capture.ps1 qc pull <game> <round>   # S3 -> out\qc\<game>\round-NN\, then the S3 copy is deleted
-```
+## Events
 
-`qc pull` warns when the checkout lacks the manifest's commit. The game joins the QC queue
-(`capture qc status`).
+`out/qc_site/events/<stamp>_<kind>_<game>_round-NN.json`, kinds `review_done` (summary, problem
+count, carried ids), `review_failed` (why), `human_submit` (the submission's file, new ids, the
+note). `capture qc events` lists those not handled; `capture qc events --done <file> ... [--note]`
+marks them handled (a `.done` file beside each). Events stay until marked, so a master session that
+restarts picks up where it left off.
 
-### 5. QC run (Windows)
+## Running it
 
-```powershell
-.\capture.ps1 qc run                   # reviewers for the queue, first in first out, max_agents at once
-.\capture.ps1 qc continue <game> <round>   # a reviewed round's reviewer resumed where its coverage is thin
-```
+Two process-host runs (`~/projects/process-host`; the default CPU host: rtxp6000, 8 CPUs, 32 GB, no
+GPU, `~/.config/process-host/config.toml`), one Slurm job between them:
 
-When a slot is free, the game at the head of the queue gets a reviewer. A game queued while `run`
-is going (a pull in another terminal) is picked up, and `run` returns once the queue is empty and
-every reviewer has finished. The reviewer's prompt is `docs/qc/reviewer.md` with the game's round
-filled in (`capture qc prompt <game> <round>` prints it). It gets:
-
-- all seven category definitions;
-- `docs/VISUAL_CHECKS.md`, as "known faults: check whether they're still there";
-- every take of its game in the round, with all the QC data sent for them, and the manifest;
-- the list of QC tools and what each finds, with permission to run them on the data;
-- the game's findings from its last round, and CoreWeave's triage of them, to mark as still
-  present or gone.
-
-The reviewer is told to:
-- go through all seven categories, one at a time, over every take of the game;
-- report every possible fault (a missed fault is worse than a false one);
-- report lower-confidence suspicions too (guessing is allowed);
-- rate each finding's confidence from 1 to 3:
-  - 1: possible, worth a look;
-  - 2: likely;
-  - 3: certain, with the evidence showing it plainly;
-- note any tool or data it wished it had. These go into the feedback as requests for steps 1 and 3.
-
-A reviewer may read anything and run `uv run` (the repository's tools); it may write only its
-feedback. It runs with no MCP servers (`--strict-mcp-config`). The tools it may use are this
-machine's setting `allowed_tools`.
-
-**Passes.** A reviewer writes, per category and take, what it did (`coverage`). When it stops while
-a take is missing there or its note is thin, `qc` resumes the same Claude session
-(`claude -p --resume`) with the list of what is left, up to `max_passes` passes (6). Only then does
-the review end. A note is thin when it says "not checked" or "not examined", that only a sheet, a
-strip or metrics were looked at, or that flagged poses, cameras or full-size frames were not opened
-(`THIN` in `capture/qc.py`); "other poses not opened" is not thin, since a sweep's minimum is ten
-poses and the flagged ones. `capture qc continue <game> <round>` gives a round that is already
-reviewed the passes it is owed, for instance after the rule changed.
-
-Each pass's output is kept: `agent_output.json`, then `agent_output_pass2.json` and so on. The first
-reviews of 2026-11-25 stopped after 1.2 to 1.7 minutes and 22 to 37 turns, even with the coverage
-minimum in the prompt, and said themselves what they had skipped. That is why the passes exist.
-Until the thin-note rule (2026-11-25 evening), only a missing take or a note starting "not checked"
-counted: 44 of the 360 notes of the first ten rounds were thin and went back to CoreWeave as they
-were (GTA V's round 2: 6 of 36, in one pass of 40 turns).
-
-### 6. Feedback (Windows, as soon as the game's QC ends)
-
-The reviewer writes `out\qc\<game>\round-NN\feedback\findings.json`. When it ends, `qc run` (or
-`capture qc report <game> <round>`):
-- gives each finding an id that persists across the game's rounds (`<game>-NNN`);
-- sorts the findings by confidence, then by how much of the take each touches (cameras × clip
-  frames);
-- writes a readable `report.md`, grouped by category. A finding with more than one category appears
-  under each.
-
-Then:
-
-```powershell
-.\capture.ps1 qc push <game> <round>   # feedback -> s3://.../transfer-qc/<game>/round-NN/feedback/
+```bash
+process-host add qc-site   --cwd ~/projects/game-capture-mod --run-dir ~/projects/game-capture-mod/out/qc_site -- ./capture.sh qc site --port 8765
+process-host add qc-review --cwd ~/projects/game-capture-mod --run-dir ~/projects/game-capture-mod/out/qc_site -- ./capture.sh qc watch
+process-host status        # both running, on which job and node
 ```
 
-`qc push` sends `findings.json`, `report.md` (with the reviewer's tool and data requests), the
-reviewer's evidence (`work/`: strips, crops and scripts the findings point to, about 30 MB a game
-in round 1), the prompt and the agent's output, and the game is in fixes. The Windows session then messages the
-CoreWeave session naming the game and round, with the summary line `qc push` prints.
+Both exit 143 on SIGTERM and start again in the next host job by themselves; the daemon resumes the
+reviews it was running. Their output is `out/qc_site/host_logs/<job>.log`. After changing
+`capture/qc.py` or the sandbox, restart the daemon (`process-host remove qc-review`, then `add` it
+again; reviews running then are resumed); the site's page files are read on each request, but a
+change to `capture/qc_site.py` needs the same for `qc-site`.
 
-### 7. Triage (CoreWeave)
+## Captures pinned to a round
 
-Reviewers are allowed false positives, so CoreWeave checks each finding against its data. It marks
-each one fixed, not a fault (with the reason) or open. The game's next round goes back to step 1,
-with the open findings and the tool and data requests as input. Its triage travels with the next
-round (`triage.json`).
+Designed for, partly built: `capture submit ... --qc-round N` records the round in the job and the
+take (`take.json` settings `qc_round`); the round's tag `qc/<game>/round-NN` names its code. A
+production capture should be made from the round's commit (a take records `<commit>+changes` when
+the tree was dirty). Showing them on the round's page as extra evidence, and capture QC (accept,
+reject or retake per take, an agent pre-review that flags spots for Nathan) are in BACKLOG.
 
-## One finding
+## History
 
-Each finding records:
+The Windows-era rounds were imported on 2026-12-02 (`capture qc import`): rounds hard-linked from
+`out/qc_out/` into `out/qc/`, their feedback from `out/qc_in/`, each game's ledger rebuilt by
+replaying its rounds (an earlier finding a round's reviewer neither reported again nor listed as
+gone became `unknown`, "found when importing"), the master session's triage files
+(`out/qc_out/triage_<game>_roundNN.json`) taken in as triage notes, each game's counter set past its
+highest id. Unreviewed rounds then were queued: KCD 3 (KCD 2 was superseded before review), GTA V 4,
+RDR2 2, Cyberpunk 5. The first rounds reviewed on CoreWeave are these.
 
-- id, game, round, categories, confidence 1–3;
-- take, cameras, clip frames, game times;
-- what is wrong, in one or two sentences;
-- evidence: image paths, tool runs (command and output) and the numbers that support it;
-- suspected cause (optional);
-- status: new or still present (the reviewer gives `previous_id`). Earlier findings that are gone
-  are listed under `gone`. CoreWeave's triage adds fixed, not a fault or open.
+The Windows-era S3 exchange (`capture qc pull/push`, `tools/qc_round.py --upload`,
+`s3://data-interns/nathan.reilly/transfer-qc/`) still works, for a round reviewed elsewhere; the loop
+does not use it.
 
-## Rounds and stopping
+## The master session's runbook
 
-- Nathan sets the number of rounds per game.
-- Optionally, a game stops early when a round has no confidence-3 findings and no confidence-2
-  finding survives triage.
-- A game that has finished its rounds leaves the loop; the others carry on.
-- Each game's round summaries (counts per category and confidence, what was fixed, what is open,
-  tools and data added) go on the work-docs page.
+What the CoreWeave session does to run the loop. Everything it needs is here and in the files above.
 
-## Fixed comparison set
+**Every time it starts (or resumes):**
+1. `capture qc status`, `process-host status`, `capture qc events`: what is queued, what is being
+   reviewed, what waits for it. If `qc-site` or `qc-review` is not running, `add` it again (above).
+2. Watch `out/qc_site/events/` for new `*.json` without `.done` (a Monitor polling
+   `capture qc events`), and handle each as below. Never ignore one; mark it done only when handled.
 
-Per game, a fixed set of locations and rigs that every round retakes:
+**On `review_done <game> <round>`:**
+1. Read `feedback/report.md` and `findings.json`: the findings, the carried ids, the reviewer's
+   requests and problems. The site shows the same with the evidence.
+2. Triage every finding: check it against the round's frames and the tools (reviewers are allowed
+   false positives; a missed fault is worse than a false one). Record each with
+   `capture qc triage <game> <id> --status fixed|open|not_a_fault --note "what and the numbers"
+   [--commit <fix>]`; `--close` only for something by design. Unknown (carried) ids too.
+3. Fix what can be fixed, by priority: confidence 3 first, Nathan's agrees and his own findings
+   before agents' alone. Measure each fix (BACKLOG, VISUAL_CHECKS.md, the adapter's docstring get
+   the numbers), commit and push.
+4. Act on the reviewer's requests for tools and data (`tools/`, with its line in VISUAL_CHECKS.md);
+   these are part of the loop too.
+5. Retake the comparison set and build the next round (above). Tell Nathan in a line or two what the
+   round found and what the next round carries; mark the event done.
 
-- dense city with screens or signs;
-- an interior or covered market;
-- open land with grass and foliage;
-- water;
-- night.
+**On `human_submit <game> <round>`:** read the submission file (its verdicts, comments, new findings
+with their ids, and the note). Nathan's findings and his agrees come first in the fix order; a
+disagree on a finding means look again before fixing it, and say what you conclude (`qc triage`
+note). If the round he reviewed is not the game's newest, check whether a newer round's review
+already covers it (the ledger's history) before acting. Answer his note in the conversation if it
+asks something. Mark the event done.
 
-Each gets a 30-clip-frame ring or moving-camera take plus a near sweep.
+**On `review_failed`:** read `feedback/agent_stderr.log` and the last `agent_output*.json`; fix the
+cause (the prompt, the sandbox, a tool) and `capture qc enqueue <game> <round> --redo`.
 
-## Settings on the Windows machine
-
-`capture qc config` shows them; options set them in `out/config.json` (section `qc`):
-
-| setting | default | what |
-|---|---|---|
-| `--max-agents` | 2 | reviewers running at once |
-| `--model` | `sonnet` | the reviewers' model |
-| `--claude` | on PATH, else `~/.local/bin/claude(.exe)` | the Claude Code command |
-| `--agent-cmd` | none | any other reviewer command instead: it gets the prompt on stdin and `QC_GAME`, `QC_ROUND`, `QC_ROUND_DIR`, `QC_FEEDBACK_DIR` in its environment, and must write `findings.json` there (one pass only) |
-| `--max-passes` | 6 | passes of one reviewer while its coverage has gaps |
-| `--s3-root` | `s3://data-interns/nathan.reilly/transfer-qc` | where rounds are exchanged |
-| `--s3-endpoint` | none (the aws configuration's) | the S3 endpoint |
-
-`run` and `review` take `--max-agents`, `--model`, `--claude` and `--agent-cmd` for one run without
-changing the settings. A reviewer that runs longer than `timeout_min` (240) is stopped. A game
-whose reviewer writes no usable `findings.json` is marked failed. `capture qc enqueue <game>
-<round>` queues it again.
-
-A review that stopped short is caught before its feedback goes back. Its `coverage` must name, for
-each category, every take of the round (or say "all takes") with a note that is not thin, and
-`report.md` lists every category that does not as a problem. `capture qc enqueue <game> <round> --redo` reviews the round again:
-- the first try is kept as `feedback.try1`;
-- the round's ids are given out again from the same number.
-
-The first reviews of round 1 (2026-11-25) were short: 1.2 to 1.7 minutes, 22 to 27 turns and about
-$0.60 each, mostly from the sheets. The prompt now sets the least each review covers: every take's
-evidence (`tools/qc_evidence.py`), metrics and known spots; a time strip of every camera; full
-frames at set clip frames and wherever a metric points; ten sweep poses; every person followed. It
-also tells the reviewer to expect a long review, and the passes above see it through.
-
-## Cost
-
-- One reviewer per game per round, at most `max_agents` at a time.
-- A reviewer covers seven categories over every take of its game, so images are the main cost. It
-  starts from the tools' outputs, strips and difference maps, and opens full frames only where
-  those point.
-- If a game's data is too much for one reviewer, CoreWeave can send less per round (its choice in
-  step 3), or the game's takes can be split over consecutive reviewers (BACKLOG). That still keeps
-  at most `max_agents` running at once.
+**Rules:**
+- Commits and pushes of loop work (fixes, tools, the prompt, this document) are part of the loop
+  (Nathan, 2026-11-24): no need to ask. Commit messages: brief conventional subjects.
+- Never edit `ledger.json`, `findings.json` or `state.json` by hand: `qc triage`, `qc report`,
+  `qc enqueue` keep them consistent.
+- Never rebuild a reviewed round; never delete a round or its feedback.
+- The reviewer prompt (`docs/qc/reviewer.md`) is changed only deliberately, and the change is named
+  in the next round's `--changes` or `--tools-new`.
+- Slurm: at most three jobs besides the VS Code one (Nathan); the QC host is one of them.
+- Rounds per game and when a game leaves the loop are Nathan's call. A game may stop early when a
+  round has no confidence-3 finding and no confidence-2 finding survives triage: say so to Nathan.

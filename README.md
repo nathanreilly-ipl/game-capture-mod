@@ -433,33 +433,34 @@ drift, a census of people), `tools/temporal_flicker.py` (a take's cameras over c
 pops, exposure drift), `tools/sweep_flicker.py`, `tools/vignette_check.py` (live: the same patch at
 the centre and near the corners), `tools/exposure_check.py`, `tools/clip_strip.py`.
 
-## The QC loop: agents review every game's captures in rounds
+## The QC loop: every game's captures reviewed in rounds
 
-Since 2026-11-24 (`docs/QC_LOOP.md`), each game Nathan picks goes round by round:
-- **CoreWeave** fixes the game's faults, retakes a fixed set of places and sends the previews and QC
-  data over S3.
-- **Reviewer agents on Windows** go through them for every fault in six categories: geometry,
-  lighting and NPCs, each for continuity and for accuracy. They use the QC tools under `tools/`.
-- **Their findings go back**, and CoreWeave triages them and fixes again.
+Since 2026-12-02 the loop runs on CoreWeave (`docs/QC_LOOP.md`, which also holds the master
+session's runbook). Each game goes round by round:
+- **The master session** fixes the game's faults, retakes a fixed set of places and builds a round
+  (`tools/qc_round.py`: written to `out/qc/<game>/round-NN/`, tagged `qc/<game>/round-NN`, queued).
+- **Reviewer agents** (`capture qc watch`, sandboxed headless Claude Code) go through it for every
+  fault in six categories (geometry, lighting and NPCs, each for continuity and for accuracy) and
+  plausibility, with the QC tools under `tools/`, and account for every finding still open.
+- **Nathan** reviews any round on the QC site (`capture qc site`): agree, disagree or can't tell on
+  each finding, done to close one, findings of his own.
+- **Every finding** is kept in the game's ledger (`out/qc/<game>/ledger.json`) across rounds: open
+  until a reviewer finds it gone or Nathan marks it done, carried forward as unknown when a reviewer
+  does not say. The master session triages each one and fixes.
 
-Games run independently, each in QC or in fixes at any moment. CoreWeave owns visual iteration;
-Windows brings games to a working first capture and runs the reviews. For now the Windows session
-mediates: it runs the transfers on its side and messages the CoreWeave session.
-
-```powershell
-.\capture.ps1 qc config --max-agents 2 --model sonnet   # this machine's reviewer settings
-.\capture.ps1 qc pull rdr2 1                            # a round in from S3 (deleted there), queued
-.\capture.ps1 qc run                                    # reviewers for the queue, first in first out
-.\capture.ps1 qc continue rdr2 1                        # more passes where a review's coverage is thin
-.\capture.ps1 qc status                                 # each game: queued, reviewing, reviewed, fixes
-.\capture.ps1 qc push rdr2 1                            # findings.json and report.md back to S3
+```bash
+process-host add qc-site   --cwd ~/projects/game-capture-mod --run-dir ~/projects/game-capture-mod/out/qc_site -- ./capture.sh qc site --port 8765
+process-host add qc-review --cwd ~/projects/game-capture-mod --run-dir ~/projects/game-capture-mod/out/qc_site -- ./capture.sh qc watch
+./capture.sh qc site --url            # where the site runs and how to forward it (token: ~/.config/qc-site/token)
+./capture.sh qc status                # each game: queued, reviewing, reviewed
+./capture.sh qc ledger cyberpunk      # every finding of a game: status, Nathan's verdict, triage
+./capture.sh qc triage cyberpunk cyberpunk-021 --status fixed --commit 2ff3e4b --note "..."
+./capture.sh qc events                # reviews done and Nathan's submissions not handled yet
+./capture.sh qc sandbox-check         # the reviewers' sandbox proven on this node
 ```
 
-A reviewer is a headless Claude Code run (`claude -p`), or any command set with `--agent-cmd`. Its
-prompt is `docs/qc/reviewer.md`: the six definitions, the known faults, the tools, the output format.
-It writes `out\qc\<game>\round-NN\feedback\findings.json`, which `qc` gives ids that persist across
-the game's rounds and turns into `report.md`. `tests/test_qc.py` runs the whole loop with a
-stand-in reviewer.
+`tests/test_qc.py` runs the loop and its ledger with a stand-in reviewer; `tests/test_qc_site.py`
+the site. Rounds reviewed on Windows before (over S3) were imported with `capture qc import`.
 
 ## Adding a game
 

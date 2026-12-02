@@ -5,24 +5,39 @@ and what is already in place so the item can be added without reworking the pipe
 
 ## The QC loop: what is left (docs/QC_LOOP.md)
 
-- **Automatic back-and-forth.**
-  - Now: the Windows session mediates every exchange. It runs `capture qc pull/run/push` when the
-    CoreWeave session's message names a game and round, and messages back when the feedback is up.
-  - Planned: a watcher on each side, polling `s3://.../transfer-qc/` for a new `manifest.json`
-    (Windows) or `feedback/findings.json` (CoreWeave), then running the next step.
-  - In place: `qc pull` and `qc push` are each one command, and `qc run` picks up games queued while
-    it runs.
+Running on CoreWeave since 2026-12-02: rounds built by the master session, reviewed by sandboxed
+agents (`capture qc watch`) and by Nathan on the QC site, every finding in the game's ledger. Done in
+that move: the automatic back-and-forth (no S3, no mediating session), the NPC track log and the
+evidence tool (step 0's survey).
+
+- **Capture QC** (Nathan, 2026-12-02; designed for, not built). Production captures, each pinned to
+  a QC round, reviewed per take to accept, reject or retake it, separately from the rounds (a round
+  finds faults in the pipeline to fix; capture QC decides on deliverables).
+  - In place: `capture submit --qc-round N` records the round in the job and the take
+    (`take.json` settings `qc_round`); `tools/qc_round.py` tags each round's commit
+    `qc/<game>/round-NN`; a take records `<commit>+changes` when the tree was dirty; the site has a
+    Captures place under each game's tab; the reviewer prompt is chosen per kind of review
+    (`capture/qc.py` PROMPTS); events and state carry the kind (`round`).
+  - To build: refuse (or flag loudly) a production capture made at a dirty tree or a commit other
+    than its round's tag; `captures.json` in a round listing the takes pinned to it, shown on the
+    round's page as extra evidence (and optionally given to the next reviewer); a Captures page per
+    game with accept / reject / retake and a reason per take, kept in a per-game captures ledger; a
+    finding seen in a capture promoted into the game's findings ledger (same ids), so its fix flows
+    into the rounds.
+  - An agent pre-review per capture with its own prompt (`docs/qc/capture_reviewer.md`, PROMPTS
+    "capture"): the cheap tools over the whole take (temporal_flicker with blips, npc_tracks with
+    overlaps and close_to_camera, sweep_flicker, pops), frames opened only where they point, out
+    a short ranked list of flagged spots (clip frame, cameras, why) for Nathan to start from. A full
+    ST-DM take is thousands of shots (GTA V Legacy's: 9,411 in 48 minutes), too many to look at all.
+  - The queue then keys on (game, kind, unit) instead of the game alone, so a game's round review
+    and its capture reviews can run side by side.
 - **Splitting a big round over consecutive reviewers.**
-  - Now: one reviewer per game per round, so a round too big for one is sent smaller (CoreWeave's
-    choice of data).
+  - Now: one reviewer per game per round, so a round too big for one is built smaller.
   - Planned: `qc run --takes-per-agent N`, which gives a game's takes to reviewers one after the
     other, each carrying the last one's findings, and merges their findings.json files.
-- **The QC tool survey (CoreWeave, step 0).**
-  - An NPC track log recorded at capture time (the adapters' `obstacles()` per clip frame), with a
-    tool that flags speed outliers, stops, flying, and paths bending around the parked player.
-  - An evidence tool: time strips, difference maps between neighbouring clip frames, same-instant
-    pairs, crops where metrics flag something.
-- **Round summaries on the work-docs page.** Written by hand from each round's `report.md` for now.
+- **The site's address changes** when process-host moves the runs to a new job (a new node). A
+  relay on the node of Nathan's tunnel, or a fixed node for the QC host, would keep one address.
+- **Round summaries** for Nathan: the master session writes them in the conversation for now.
 
 ## Top priority now: visual faults in the CoreWeave takes (before The Witcher 3)
 
