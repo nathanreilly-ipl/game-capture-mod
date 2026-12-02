@@ -700,7 +700,13 @@ return function(ctx)
 		end
 		ctx.call('ANIMSCENE', '_REQUEST_PHOTO_MODE_FREEZE')
 		frozen = true
-		ctx.wait(2)
+		-- The tick on which the freeze lands still runs the world: its frame time belongs to the
+		-- step. Left out, every step read 1-2 ms short of the game timer (QC rdr2-007, 2026-12-02:
+		-- summed frame times 31.1-32.1 ms a step, the game timer 33.07-33.41 ms).
+		ctx.wait(1)
+		local late = ctx.call('MISC', 'GET_FRAME_TIME')
+		acc = acc + late
+		ctx.wait(1)
 		local after = 0.0
 		for _ = 1, 3 do
 			after = after + ctx.call('MISC', 'GET_FRAME_TIME')
@@ -710,6 +716,7 @@ return function(ctx)
 			string.format('advanced_s=%.9g', acc),
 			'ticks=' .. ticks,
 			'timer_ms=' .. tostring(ctx.call('MISC', 'GET_GAME_TIMER') - t0),
+			string.format('late_tick_s=%.6g', late),
 			string.format('frame_time_after_freeze=%.6g', after / 3),
 			'dts=' .. table.concat(steps, ' '),
 		}

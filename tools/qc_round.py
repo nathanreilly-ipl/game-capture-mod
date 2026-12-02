@@ -190,7 +190,7 @@ def main():
     ap.add_argument("--takes", nargs="*")
     ap.add_argument("--sweep-every", type=int, default=6)
     ap.add_argument("--quality", type=int, default=92)
-    ap.add_argument("--notes", help="JSON file: {location id: [known problem spots]}")
+    ap.add_argument("--notes", help="JSON file: {location id: [known problem spots]} (default: out/qc/<game>/notes.json if there)")
     ap.add_argument("--changes", default="first round")
     ap.add_argument("--tools-new", default="", help="what is new in the tools since the last round")
     ap.add_argument("--reuse", nargs="*", default=[], help="take folders sent again unchanged since the last round")
@@ -213,7 +213,8 @@ def main():
         shutil.rmtree(dest)
     os.makedirs(dest)
     takes = a.takes or newest_takes(a.game)
-    notes = json.load(open(a.notes, encoding="utf-8")) if a.notes else {}
+    notes_file = a.notes or os.path.join(qc.ROOT, a.game, "notes.json")
+    notes = json.load(open(notes_file, encoding="utf-8")) if os.path.exists(notes_file) else {}
     entries = []
     for take in takes:
         e = build_take(take, dest, a.sweep_every, a.quality, notes)

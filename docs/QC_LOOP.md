@@ -82,7 +82,7 @@ gave no usable findings: `capture qc enqueue <game> <round> --redo`), `imported`
 
    ```bash
    uv run --project . python tools/qc_round.py <game> <round> --takes <take> ... \
-       --notes out/qc_out/notes_<game>.json --changes "what changed since the last round, with numbers" \
+       --changes "what changed since the last round, with numbers" \
        --tools-new "tools new since the last round" [--reuse <take> ...]
    ```
 
@@ -95,7 +95,8 @@ gave no usable findings: `capture qc enqueue <game> <round> --redo`), `imported`
    6th pose, the flagged ones and 30 consecutive poses); the preview videos; the sheets;
    `metrics/` (temporal_flicker or sweep_flicker on the full take, npc_tracks with its drawings);
    `evidence/` (qc_evidence: timestamps, strips, difference strips, crops of pops). `known` spots per
-   location come from `--notes`.
+   location come from `out/qc/<game>/notes.json` ({location id: [text, ...]}; `--notes` for another
+   file): keep them current, a stale one misleads the reviewer (gtave round 4).
 
 **The comparison set:** per game a fixed set of locations, each with a near sweep (345 poses at one
 held instant) and a 30-clip-frame clip (`--last-frame 30 --cameras "H_near_moving,H_near_temporal_00,

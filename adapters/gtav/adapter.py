@@ -104,8 +104,9 @@ class GTAVAdapter(Adapter):
     capabilities = frozenset({"obstacles", "raycast"})
     # The frame darkens about 1% from clip frame 1 to 2 and then holds (QC round 1, gtave-005/006: Alamo
     # Sea, Vinewood; first step 2.0-2.7x the later ones): the take loop steps this many times before
-    # clip frame 1 (capture/runner.py)
-    preroll_steps = 3
+    # clip frame 1 (capture/runner.py). 3 until QC round 4 (2026-12-02), when the fixed and moving
+    # cameras still dipped 0.3-0.9% over clip frames 2-7 at all three places (gtave-005/021/022/029)
+    preroll_steps = 15
     edition = launch.LEGACY
     exchange = EXCHANGE
 
@@ -122,6 +123,7 @@ class GTAVAdapter(Adapter):
         self.white_point = None    # DLSS 5's white point held for the take, if any
         self.kept = None           # what `keep` answered when the world was first held
         self.crowd = None          # how many of our walkers `crowd` placed, and how many found no walkable ground
+        self._crowd_args = None    # the last `crowd` command, to place them again if they vanished
         self.wind = None           # the wind speed (m/s) when the world was first held
 
     # --- lifecycle -------------------------------------------------------------------------
@@ -232,8 +234,9 @@ class GTAVAdapter(Adapter):
         self.sess.cmd("populate")
         n = int(self.settings.get("crowd") or 0)
         if n:
-            r = self.sess.cmd("crowd", "%d %.3f %.3f %.3f %.1f" % (n, position[0], position[1], position[2],
-                                                                   float(self.settings.get("crowd_radius") or 12)), timeout=60)
+            self._crowd_args = "%d %.3f %.3f %.3f %.1f" % (n, position[0], position[1], position[2],
+                                                           float(self.settings.get("crowd_radius") or 12))
+            r = self.sess.cmd("crowd", self._crowd_args, timeout=60)
             self.crowd = {"asked": n, "placed": int(r.get("crowd") or 0), "no_walkable_ground": int(r.get("crowd_off_mesh") or 0)}
         time.sleep(float(self.settings.get("populate_s") or 0))
 
@@ -302,7 +305,17 @@ class GTAVAdapter(Adapter):
             self.kept = self.sess.cmd("keep", "%.3f %.3f %.3f %.1f" % (p[0], p[1], p[2], float(self.settings["keep_radius"])))
         if self.crowd:
             # our walkers set off before the hold: left to their wander in the area most stood still
-            self.crowd["walking"] = int(self.sess.cmd("walk").get("walking") or 0)
+            walking = int(self.sess.cmd("walk").get("walking") or 0)
+            if self.crowd["placed"] and walking < self.crowd["placed"] / 2.0 and getattr(self, "_crowd_args", None):
+                # ...if they are still there: after a restart mid-take none of the 9 placed at Legion
+                # Square was left at the hold and the sweep had nobody within 40 m (QC round 4,
+                # gtave-030, 2026-11-30). Placed again, and given 5 s to spread out
+                r = self.sess.cmd("crowd", self._crowd_args, timeout=60)
+                self.crowd["placed_again"] = int(r.get("crowd") or 0)
+                self.crowd["vanished"] = self.crowd["placed"] - walking
+                self.sess.cmd("wait", 300)
+                walking = int(self.sess.cmd("walk").get("walking") or 0)
+            self.crowd["walking"] = walking
             self.sess.cmd("wait", 30)
         try:
             # flags, palms and cloth move with the wind between clip frames (BACKLOG): on record

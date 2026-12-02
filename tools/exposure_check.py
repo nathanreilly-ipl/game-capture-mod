@@ -44,13 +44,14 @@ def main():
     ap.add_argument("--settle", type=int, default=40, help="frames after the cut, as in a take (default 40)")
     ap.add_argument("--late", type=int, default=600, help="frames after the cut for the late shot")
     ap.add_argument("--set", action="append", help="an adapter setting for this run, key=value (value as JSON if it parses)")
+    ap.add_argument("--start", action="store_true", help="start the game if it is not running (the adapter's unattended start)")
     a = ap.parse_args()
     out = os.path.join(paths.OUT, "checks", "exposure", stamp() + "_" + a.game)
     os.makedirs(out)
     log = print
     from hold_step_check import settings_arg
     adapter = adapters_registry.get(a.game)(settings_arg(a.set) or None)
-    adapter.ensure_ready(restart=False)
+    adapter.ensure_ready(restart=a.start)
     adapter.open()
     report = {"game": a.game, "location": a.location, "hold": a.hold, "settle": a.settle, "late": a.late,
               "settings": settings_arg(a.set)}

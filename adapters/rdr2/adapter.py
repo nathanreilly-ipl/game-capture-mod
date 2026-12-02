@@ -90,8 +90,9 @@ class RDR2Adapter(Adapter):
     capabilities = frozenset({"obstacles", "raycast"})
     # Shadows change once on a take's first steps (Saint Denis, 2026-11-24: a house's gable sunlit
     # in clip frames 1-2, in shade from 3 on, in two of four takes): the take loop steps this many
-    # times before clip frame 1 (capture/runner.py)
-    preroll_steps = 3
+    # times before clip frame 1 (capture/runner.py). 3 until QC round 2 (2026-12-02), when the fixed
+    # cameras still brightened 1.2-2.7% over the first 10 clip frames and then held (rdr2-009)
+    preroll_steps = 15
 
     def __init__(self, settings=None):
         super().__init__(dict(DEFAULTS, **(settings or {})))
@@ -102,6 +103,7 @@ class RDR2Adapter(Adapter):
         self.hwnd = None
         self.subject_hidden = False
         self.frozen = False
+        self._step_debt = 0.0      # world time the earlier steps of a take missed by (advance)
         self.last_size = None
         self._parked_from = None
         self.dlss5 = OptiScalerLive(game_dir())   # DLSS 5, if installed there
@@ -280,6 +282,7 @@ class RDR2Adapter(Adapter):
 
     # --- frozen capture ----------------------------------------------------------------------
     def begin_frozen(self, first_shot):
+        self._step_debt = 0.0
         if self.proc is not None:
             self.proc.close()
         self.proc = Process(write=True)
@@ -320,8 +323,15 @@ class RDR2Adapter(Adapter):
                 "health": {"problems": self._problems(r)}}
 
     def advance(self, seconds):
-        r = self.sess.cmd("advance", "%.9f %.4f" % (seconds, self.settings["step_scale"]), timeout=120)
-        return {"advanced_s": float(r["advanced_s"]), "ticks": int(r["ticks"]), "timer_ms": int(r["timer_ms"])}
+        """`seconds` of world time: the world released at step_scale until its summed frame times
+        reach the nearest tick to `seconds` plus what the earlier steps missed by, so a take's
+        clip frames stay on 1/fps however the ticks fall (each step within half a tick)."""
+        target = float(seconds) + self._step_debt
+        r = self.sess.cmd("advance", "%.9f %.4f" % (max(target, 0.0), self.settings["step_scale"]), timeout=120)
+        advanced = float(r["advanced_s"])
+        self._step_debt = target - advanced
+        return {"advanced_s": advanced, "asked_s": float(seconds), "carried_in_s": round(target - float(seconds), 9),
+                "late_tick_s": float(r.get("late_tick_s") or 0.0), "ticks": int(r["ticks"]), "timer_ms": int(r["timer_ms"])}
 
     def instant(self):
         return int(self.sess.cmd("state")["game_timer"])

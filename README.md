@@ -537,7 +537,10 @@ foreground during a take (a lost focus is detected and recovered, see Per-shot c
 - **Time steps.** Released at time scale 0.1 (about 72 ticks per 1/30 s), frame times summed,
   frozen again at the nearest tick (the freeze lands one tick late). Full take: game timer
   1,898 ms over 57 steps for 1,900 ms scheduled, within 2 ms at every clip frame, and
-  unchanged across the shots of a clip frame. The game's clock of day runs 30 times real time
+  unchanged across the shots of a clip frame. The logged step (`advanced_s`, and so each shot's
+  `world_time_s`) left out the tick the freeze lands on and read 31.1-32.1 ms a step against the
+  game timer's 33.07-33.41 (QC rdr2-007, round 2, 2026-12-02); it counts that tick now, and each
+  step carries what the earlier ones missed by into its target. The game's clock of day runs 30 times real time
   (2000 ms per game minute), so each step moved the sky and its light by a second and frames drifted
   3-11% over 30 clip frames; takes run it at real time (`clock_ms_per_minute` 60000, given back
   after): 0.1-0.7% (2026-11-24, docs/VISUAL_CHECKS.md A5). A take steps 3 times before clip frame 1
