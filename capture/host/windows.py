@@ -39,6 +39,10 @@ def use_prefix(game, name):
     pass
 
 
+def use_display(game):
+    return None
+
+
 def host_path(path, game=None):
     return path
 

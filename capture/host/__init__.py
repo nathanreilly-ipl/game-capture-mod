@@ -14,6 +14,7 @@ neither `capture/` nor an adapter asks which system it is on:
     game_path(path, game)             a path of this machine as code inside the game sees it
     host_path(path, game)             a path the game gave, on this machine
     use_prefix(game, name)            the game shares the prefix `name` with others (one launcher, one sign-in)
+    use_display(game)                 the game's own X display, if the machine's config gives it one
     steam_launch(game, app_id)        asks the Steam client to start a game (under Proton: the client in the game's prefix)
     gpu_name()                        the GPU's name as the driver gives it (Linux)
     gpu_adapters()                    the GPUs in the order Direct3D games number them (Windows; [] on Linux)
@@ -47,6 +48,7 @@ start_beside_steam = _impl.start_beside_steam
 game_path = _impl.game_path
 host_path = _impl.host_path
 use_prefix = _impl.use_prefix
+use_display = _impl.use_display
 steam_launch = _impl.steam_launch
 app_overrides = getattr(_impl, "app_overrides", None)
 prefix = getattr(_impl, "prefix", None)

@@ -209,6 +209,18 @@ def use_prefix(game, name):
     _PREFIX_OF[game] = name
 
 
+def use_display(game):
+    """The X display `game` runs on when the machine's config gives it one of its own (out/config.json
+    games.<game>.display, e.g. ":100"), for this process; CAPTURE_DISPLAY set by hand wins. Called
+    by the game's package when it is imported: a tool for one game that forgot CAPTURE_DISPLAY ran it
+    on the default display beside another game, and the two took the focus from each other
+    (2026-12-02). Returns the display in use."""
+    d = config.game(game).get("display")
+    if d and not os.environ.get("CAPTURE_DISPLAY"):
+        os.environ["CAPTURE_DISPLAY"] = d
+    return os.environ.get("CAPTURE_DISPLAY") or _cfg().get("display") or ":99"
+
+
 def prefix(game):
     """The game's Proton prefix folder (STEAM_COMPAT_DATA_PATH); its C: drive is pfx/drive_c."""
     return config.game(game).get("prefix") or os.path.join(paths.OUT, "proton", _PREFIX_OF.get(game, game))

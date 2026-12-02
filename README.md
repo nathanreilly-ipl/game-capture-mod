@@ -228,7 +228,11 @@ srun --exact --gres=gpu:1 -c 6 ./capture.sh host steam rdr2 --keep &   # the cli
   a job with four: an empty resolution list, "Resolution is nil", its window at 320,180;
   2026-11-23). `capture/host` refuses to start one then. Under Slurm a job step gives one:
   `srun --exact --gres=gpu:1 -c 5 ./capture.sh worker --game cyberpunk`, and `CAPTURE_DISPLAY=:100`
-  gives a second game its own display.
+  gives a second game its own display. A game can keep one in the machine's `out/config.json`
+  (`games.<game>.display`; on CoreWeave Cyberpunk `:100`, The Witcher 3 `:101`, the games of the
+  shared Rockstar prefix on the default `:99`): its package sets it when imported, so every tool
+  for that game finds it (a check run without it shared `:99` with Kingdom Come, and the two games
+  took the focus from each other, 2026-12-02).
 - **A Steam client for the games that need one.** Rockstar's launcher starts a Steam copy only
   with a Steam client running (without one it offers BUY NOW), and Proton's stand-in for the
   client needs the Linux one. `capture host steam <game>` puts the Windows client into the game's
@@ -1010,6 +1014,14 @@ PC's bundle>` (50 steps, then nothing to do), the saves copied in, one start and
   engine option `Rendering/ForcedExposureAvgLum` (found by bisection; adapter setting
   `lock_exposure`). Along the same 345-pose sweep the jitter of the mean brightness fell from 2.12
   to 0.45 levels of 255; views of darker parts of the scene are now darker, as they should be.
+  Since 2026-12-02 a take meters instead (`lock_exposure` "meter"): that forced lock has a floor
+  (Badlands locked at 173 where auto-exposure gave 160, Kabuki 78.6 for 69.3) and followed the
+  first view (Cherry's sweep 18-25 against 47.9 at its first shot; QC round 5). With the real-time
+  clock held auto-exposure does not re-adapt (Badlands, `tools/exposure_check.py`: the target 115.25,
+  then 115.7 and 116.0 right after 300 frames on views of 55-196). So the take's views are compared
+  at one forced value, auto-exposure settles on the median-bright one, and the clock holds it: over
+  15 time steps of 1/30 s at Badlands the exposure drifted 1.0003 and 0.9997 at two fixed cameras,
+  brightness jitter 0.005 and 0.015 (`tools/hold_step_check.py`, out/checks/hold_step/20261202_224150_cyberpunk_meter).
 - **Frames per shot.** A shot is the average of 8 frames 4 frames apart (`accumulate`,
   `accumulate_gap`): the path tracer's noise differs from frame to frame and showed as flicker
   between neighbouring sweep poses, most in reflections. 2.4 s per shot instead of 1.9 with 4

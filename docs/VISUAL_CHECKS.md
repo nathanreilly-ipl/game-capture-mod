@@ -189,7 +189,9 @@ one instant.
 Check: `exposure_check.py` (the target right after a bright and a dark view); `sweep_flicker.py`
 brightness jitter; `hold_step_check.py` brightness per step with several views.
 Games: Cyberpunk re-adapts per view: forced average luminance bisected to match the first shot
-(jitter along a sweep 2.12 to 0.45); it has a floor (B3). RDR2: the photo-mode lock holds (target
+(jitter along a sweep 2.12 to 0.45) until 2026-12-02, when it had a floor (B3); now auto-exposure
+settled on the median-bright of 7 of the take's views and held by the held real-time clock
+(`lock_exposure` "meter": drift 1.0003/0.9997 over 15 steps at Badlands). RDR2: the photo-mode lock holds (target
 71.58, 73.9 right after the sky, 71.58 later, 71.62 after a dark view; 2026-11-24). GTA V adapts
 slowly even in a held world: a view came back 0.4 levels brighter after 67 frames on a brighter
 view, and cycling three views over steps moved the frame 1.2-1.4 levels (Vinewood, 2026-11-23,
@@ -230,8 +232,8 @@ the lock (2026-11-24/25, fixed cameras 00 and 16):
 
 **B3. An exposure lock with a floor.** Cyberpunk's forced exposure stops at about 61-64 whatever
 the value, so places that auto-exposure makes darker come out 9-14 levels too bright (Kabuki,
-Badlands, 2026-11-23, `probes/exposure_range.py`); `ForcedPreExposure` hardly moves the frame
-(open).
+Badlands, 2026-11-23, `probes/exposure_range.py`); `ForcedPreExposure` hardly moves the frame.
+Fixed 2026-12-02 by not forcing at all: the held real-time clock holds auto-exposure (B1).
 
 **B4. An upscaler or overhaul that meters each view.** DLSS 5's automatic white point moved
 1.10x-2.00x across 8 views of one instant: held per take (`lock_white_point`, all three games).
