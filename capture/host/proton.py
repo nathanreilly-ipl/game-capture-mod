@@ -480,6 +480,12 @@ def cpu_topology():
         return None
     if not cpus or len(cpus) >= (os.cpu_count() or 0):
         return None
+    # Wine describes processors 0-63 only: a step given hyperthread siblings numbered 64 and up (the
+    # capture pool's Steam slot, 2026-12-03) showed Kingdom Come 8 processors of which the high ones had
+    # no details, and its processor survey crashed at start (EXCEPTION_ACCESS_VIOLATION, twice). So only
+    # the step's processors below 64 are shown, where it has any
+    low = [c for c in cpus if c < 64]
+    cpus = low or cpus
     return "%d:%s" % (len(cpus), ",".join(str(c) for c in cpus))
 
 
