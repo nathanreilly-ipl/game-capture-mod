@@ -209,7 +209,14 @@ class RDR2Adapter(Adapter):
         r = self.sess.cmd("teleport", "%.4f %.4f %.4f %.4f 900 1" % (position[0], position[1], position[2], facing_deg),
                           timeout=180)
         if r.get("loaded") != "true":
-            raise AdapterError("the scene did not load around %s" % (position,))
+            # Once more, with twice the time: right after the game started (Saint Denis) and on a
+            # third take in a row (Rhodes) the scene was not in within 900 ticks (2026-12-03), and a
+            # take failed for it; streaming goes on meanwhile, so a second wait mostly finds it in
+            self.sess.cmd("wait", 300)
+            r = self.sess.cmd("teleport", "%.4f %.4f %.4f %.4f 1800 1" % (position[0], position[1], position[2], facing_deg),
+                              timeout=300)
+        if r.get("loaded") != "true":
+            raise AdapterError("the scene did not load around %s (%s ticks)" % (position, r.get("ticks")))
         self.sess.cmd("wait", 120)  # level of detail catches up
         # The weather held at every location (setting weather; "free" leaves the game's own): left free,
         # Lakeshore's QC round 2 clip was overcast at noon and darkened 7-9% over its 30 clip frames
