@@ -208,7 +208,7 @@ def _install_options(a):
     return {"optiscaler": flag(a.optiscaler, a.no_optiscaler), "native_trainer": False if a.no_native_trainer else None,
             "preset": flag(getattr(a, "preset", False), a.no_preset), "ray_tracing": flag(a.ray_tracing, a.no_ray_tracing),
             "graphics_mod": flag(a.graphics_mod, a.no_graphics_mod), "api": a.api, "resolution": a.resolution,
-            "dlss_mode": getattr(a, "dlss_mode", None)}
+            "dlss_mode": getattr(a, "dlss_mode", None), "rr2": getattr(a, "rr2", None)}
 
 
 def _mods_roots(a):
@@ -477,6 +477,9 @@ def main(argv=None):
     s.add_argument("--dlss-mode", choices=("dlaa", "quality", "balanced", "performance"),
                    help="the DLSS mode under DLSS 5 (with --optiscaler; default dlaa, the full resolution in); "
                         "RDR2 takes dlaa or quality")
+    s.add_argument("--rr2", choices=("neutral", "on"),
+                   help="RDR2: Reality Redemption 2 in the capture preset, neutral (the default since 2026-12-03: "
+                        "on, it crept each time step's brightness) or on; both stay on keys (F13 on, F16 neutral)")
     s.add_argument("--only", action="append",
                    choices=("mods", "reshade", "addon", "clock", "scripts", "settings", "optiscaler", "raytracing",
                             "graphicsmod", "machine"),

@@ -59,7 +59,7 @@ SCRIPTS = ("capture_loader.lua", "scout_overlay.lua")
 # so Direct3D 12, at the 2560x1440 capture size. --no-optiscaler, --no-ray-tracing, --api vulkan
 # and --resolution change it.
 OPTIONS = {"native_trainer": True, "optiscaler": True, "preset": True, "ray_tracing": True, "api": "d3d12",
-           "resolution": "2560x1440", "dlss_mode": "dlaa"}
+           "resolution": "2560x1440", "dlss_mode": "dlaa", "rr2": "neutral"}
 VISUAL = os.path.join(HERE, "visual")
 PRESET_MODS = ("reshade_shaders", "sweetfx")     # the effects visual/ReShadePreset.ini uses
 OPTISCALER_SETTINGS = [("DlssNr", "CompareKey", "-1", "F6 is the game's camera mode"),
@@ -215,7 +215,7 @@ def steps(ctx):
     else:
         out += reshade.steps(ctx, exe, api, asi_loader=True)
     if opt.get("ray_tracing"):  # its presets (the visual set's with the effect added) take ReShadePreset.ini
-        out += raytracing.steps(ctx, g, visual_preset)
+        out += raytracing.steps(ctx, g, visual_preset, rr2=opt.get("rr2") or OPTIONS["rr2"])
     else:  # optional: without it, its add-on is not loaded (its other files stay)
         out += raytracing.not_loaded(ctx, g)
     out += addon.steps(ctx, g, exchange)

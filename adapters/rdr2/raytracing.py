@@ -6,10 +6,15 @@ driven by a ReShade effect (RealityRedemption2.fx) whose settings say which ray-
 run. So it joins the game's preset instead of replacing it: the visual set's preset gets the
 effect added in front, with the author's settings, and wet-ground reflections turned on.
 
-Three presets, switched live by keys no keyboard has (tools/raytracing_ab.py presses them):
-    F14  ReShadePreset.ini          the visual set with Reality Redemption 2 (the default)
-    F15  ReShadePreset.rt_off.ini   the same with every ray-traced pass off
+Four presets, switched live by keys no keyboard has (tools/raytracing_ab.py presses them):
+    F14  ReShadePreset.ini          the capture preset: the visual set with Reality Redemption 2
+                                    neutral (install option rr2, "neutral" by default since 2026-12-03)
+                                    or on (rr2 "on", the default until then)
+    F15  ReShadePreset.rt_off.ini   the effect on with every ray-traced pass off
     F16  ReShadePreset.mod_off.ini  the visual set alone, Reality Redemption 2's settings neutral
+    F13  ReShadePreset.rt_on.ini    the visual set with Reality Redemption 2 on
+Neutral since 2026-12-03 (Nathan): with RR2 on, every time step crept the picture's brightness by about
+0.05%, +1.5% over a 30-frame clip, which no pre-roll removed; neutral, within 0.6% (QC rdr2-009).
 The add-on and its replacement shaders stay loaded in all three, so "mod off" is not exactly the
 game without the mod; a game start without --ray-tracing is.
 """
@@ -27,9 +32,17 @@ RT_OFF = {"RDR2_RTS_Mode": "0", "RDR2_RTAO_Mode": "0", "RDR2_RTGI_Mode": "0", "R
 # the game's reflection step count and water reflection strength
 MOD_OFF = dict(RT_OFF, RDR2_Tonemapper="0", RDR2_Sharpen="0.000000", RDR2_LaplaceMC="0.000000",
                RDR2_SSR_StepMult="1.000000", RDR2_Water_ReflectionStrength="1.000000")
-PRESETS = {"ReShadePreset.ini": (True, ON), "ReShadePreset.rt_off.ini": (True, RT_OFF),
-           "ReShadePreset.mod_off.ini": (False, MOD_OFF)}
-KEYS = {"ReShadePreset.ini": 125, "ReShadePreset.rt_off.ini": 126, "ReShadePreset.mod_off.ini": 127}  # F14 F15 F16
+MODES = {"neutral": (False, MOD_OFF), "on": (True, ON)}   # what the capture preset (F14) holds: install option rr2
+
+
+def presets(rr2="neutral"):
+    return {"ReShadePreset.ini": MODES[rr2], "ReShadePreset.rt_off.ini": (True, RT_OFF),
+            "ReShadePreset.mod_off.ini": (False, MOD_OFF), "ReShadePreset.rt_on.ini": (True, ON)}
+
+
+PRESETS = presets()
+KEYS = {"ReShadePreset.ini": 125, "ReShadePreset.rt_off.ini": 126, "ReShadePreset.mod_off.ini": 127,
+        "ReShadePreset.rt_on.ini": 124}  # F14 F15 F16 F13
 
 
 def _section(text):
@@ -72,7 +85,7 @@ def not_loaded(ctx, game_dir):
                        why="ray tracing not loaded (install with --ray-tracing to load it)")]
 
 
-def steps(ctx, game_dir, visual_preset_path):
+def steps(ctx, game_dir, visual_preset_path, rr2="neutral"):
     out = []
     mod = ctx.files.mods[MOD]
     for spec in mod["files"]:
@@ -84,15 +97,17 @@ def steps(ctx, game_dir, visual_preset_path):
         return out  # the copy steps above already report the archive as missing
     author_text = author.read().decode("utf-8", "replace")
     visual = open(visual_preset_path, encoding="utf-8").read()
-    for name, (enabled, overrides) in PRESETS.items():
+    chosen = presets(rr2)
+    for name, (enabled, overrides) in chosen.items():
         out.append(WriteText(os.path.join(game_dir, name), merged(visual, author_text, enabled, overrides),
                              tag="raytracing", closed=True, what="preset: %s" % {
-                                 "ReShadePreset.ini": "the visual set with ray tracing (F14)",
-                                 "ReShadePreset.rt_off.ini": "the same, ray tracing off (F15)",
-                                 "ReShadePreset.mod_off.ini": "the visual set alone (F16)"}[name]))
+                                 "ReShadePreset.ini": "the capture preset, Reality Redemption 2 %s (F14)" % rr2,
+                                 "ReShadePreset.rt_off.ini": "ray-traced passes off (F15)",
+                                 "ReShadePreset.mod_off.ini": "the visual set alone (F16)",
+                                 "ReShadePreset.rt_on.ini": "Reality Redemption 2 on (F13)"}[name]))
     ini = os.path.join(game_dir, "ReShade.ini")
-    keys = ",".join("%d,0,0,0" % KEYS[n] for n in PRESETS)
-    paths = ",".join(".\\" + n for n in PRESETS)
-    out += [IniSet(ini, "GENERAL", "PresetShortcutKeys", keys, tag="raytracing", why="F14/F15/F16 switch the presets"),
+    keys = ",".join("%d,0,0,0" % KEYS[n] for n in chosen)
+    paths = ",".join(".\\" + n for n in chosen)
+    out += [IniSet(ini, "GENERAL", "PresetShortcutKeys", keys, tag="raytracing", why="F13-F16 switch the presets"),
             IniSet(ini, "GENERAL", "PresetShortcutPaths", paths, tag="raytracing")]
     return out

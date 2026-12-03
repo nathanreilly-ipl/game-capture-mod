@@ -93,7 +93,11 @@ of them stops it from loading (its loader file goes, backed up).
   Captures target 2560x1440 (`--resolution 2560x1440`, the portrait crops are then native).
 - **Ray tracing** (`--ray-tracing`, Direct3D 12 only): Reality Redemption 2 Beta 2, pinned in the
   RDR2 lockfile (the RAR is read as downloaded). Its effect is added to the visual set's preset,
-  and three presets switch live: F14 with ray tracing, F15 ray tracing off, F16 the mod off.
+  and four presets switch live: F14 the capture preset, F15 ray-traced passes off, F16 the mod
+  neutral, F13 ray tracing on. Since 2026-12-03 the capture preset has the mod neutral
+  (`--rr2 neutral`, the default; `--rr2 on` puts it back): on, each time step crept the picture's
+  brightness by about 0.05% (+1.5% over a 30-frame clip at Saint Denis, which no pre-roll removed;
+  held, nothing moved over 3,000 frames), neutral within 0.6% (QC rdr2-009, Nathan's choice).
   `tools/preset_ab.py --location ID --clock HH:MM` captures all three at one frozen instant
   (player, street, building fronts, ground, overview, people) and sheets them.
 - **Comparison sheets** (`tools/compare_sheets.py [folder]`, also run at the end of every
