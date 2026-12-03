@@ -254,7 +254,8 @@ class RDR2Adapter(Adapter):
     def set_clock(self, hhmm):
         hh, mm = (int(v) for v in hhmm.split(":"))
         clock = self.sess.cmd("clock", hh, mm)["clock"]
-        self.sess.cmd("wait", self.settings["clock_settle"])
+        n = int(self.settings["clock_settle"])
+        self.sess.cmd("wait", n, timeout=60 + n / 10.0)
         return clock
 
     def set_weather(self, name):
