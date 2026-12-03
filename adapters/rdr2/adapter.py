@@ -17,7 +17,12 @@ Settings (job settings "adapter"):
                   brighter over 30 clip frames at Saint Denis, 0.0% at real time; 2026-11-24,
                   tools/hold_step_check.py). 0 leaves the game's. Given back when the take ends
     clock_settle  ticks after setting the clock (240)
-    weather       the weather set and held at a location after the teleport (SUNNY; "free" leaves the game's)
+    weather       the weather set and held at a location after the teleport (HIGHPRESSURE, a cloudless sky;
+                  "free" leaves the game's). SUNNY until 2026-12-03: its clouds crossed the sun between
+                  time steps, so clips flickered and drifted by different amounts at every place and take
+                  (+1.6%, -5%, -20% over 30 clip frames). At Saint Denis over 30 steps (tools/hold_step_check.py)
+                  SUNNY gave roughness 2.89/5.23 with 6.7/12.2% of pixels off by more than 12; HIGHPRESSURE gave
+                  0.28/0.43 and 0.01/0.12%, with a smooth -1.2/-1.3% left (QC rdr2-009)
     step_view     "first": every time step renders the take's first pose, the view the exposure was
                   locked on ("last" leaves whichever shot came last). The photo-mode exposure lock holds
                   only while the world is frozen: in a step the eye adapts towards the view on screen, so
@@ -61,7 +66,7 @@ def game_dir():
 A = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]])
 
 DEFAULTS = {"settle": 40, "step_scale": 0.03, "first_settle": 90, "clock_ms_per_minute": 60000, "clock_settle": 240, "park_height": 10.0,
-            "lock_white_point": True, "weather": "SUNNY", "step_view": "first"}
+            "lock_white_point": True, "weather": "HIGHPRESSURE", "step_view": "first"}
 
 
 def _rz(deg):
