@@ -5,6 +5,7 @@ cloudless_sunny, semicloudy_clear, cloudy_no_rain, cloudy_frequent_showers, fogg
 
     uv run --project . python -m adapters.kcd.probes.weather_probe --take <a take folder> [--pose 103]
         [--weathers cloudless_sunny,semicloudy_clear,cloudy_no_rain] [--clock 12:00] [--crop x,y,w,h]
+        [--variants "label:cvar=value,cvar=value;label2:..."]   (with the first weather; each set, shot, put back)
 
 At the take's location and clock, each weather set and given clock_settle frames, then the take's shot
 number --pose (0-based over its shots) shot as a preview (the world held for it). With --crop (fractions
@@ -33,6 +34,7 @@ def main(argv=None):
     ap.add_argument("--weathers", default="cloudless_sunny,semicloudy_clear,cloudy_no_rain")
     ap.add_argument("--clock", default="12:00")
     ap.add_argument("--crop", default="")
+    ap.add_argument("--variants", default="", help="label:cvar=value,...;label2:... shot under the first weather")
     a = ap.parse_args(argv)
     take = json.load(open(os.path.join(a.take, "take.json"), encoding="utf-8"))
     shots = json.load(open(os.path.join(a.take, "shots.json"), encoding="utf-8"))
@@ -66,6 +68,25 @@ def main(argv=None):
             line += "  crop mean rgb %.0f %.0f %.0f  hue %.0f deg  saturation %.2f" % (r * 255, g * 255, b * 255, hue * 360, sat)
         print(line, flush=True)
         pics.append((w, jp))
+    if a.variants:
+        w0 = a.weathers.split(",")[0]
+        ad.set_weather(w0)
+        frames.wait(ad.exchange, int(ad.settings["clock_settle"]))
+        for spec in [v for v in a.variants.split(";") if v.strip()]:
+            label, _, sets = spec.partition(":")
+            pairs = [kv.split("=", 1) for kv in sets.split(",") if "=" in kv]
+            old = {k: (ad.sess.cmd("cvar", k).data or ["?"])[0] for k, _ in pairs}
+            for k, v in pairs:
+                ad.sess.cmd("cvar", k, v)
+            frames.wait(ad.exchange, 60)
+            p = os.path.join(out, "%s.bmp" % label)
+            ad.view(pose["pos"], pose["fwd"], pose["up"], float(pose["vfov_deg"]), p)
+            for k, v in old.items():
+                ad.sess.cmd("cvar", k, v)
+            Image.open(p).convert("RGB").save(p[:-4] + ".jpg", quality=90)
+            os.remove(p)
+            print("%s  %s (were %s)" % (label, sets, old), flush=True)
+            pics.append((label, p[:-4] + ".jpg"))
     W, H = 640, 360
     sheet = Image.new("RGB", (W * len(pics), H + 18), (24, 24, 24))
     d = ImageDraw.Draw(sheet)
