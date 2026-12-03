@@ -575,7 +575,17 @@ def steam_logged_on(game):
     with open(log, encoding="utf-8", errors="replace") as f:
         tail = f.read()[-4000:]
     i = tail.rfind("[Logged On")
-    return i >= 0 and "Logged Off" not in tail[i:] and "Disconnected" not in tail[i:]
+    if i < 0 or "Logged Off" in tail[i:] or "Disconnected" in tail[i:]:
+        return False
+    # ...and that logon is this client's: a client killed with its prefix logs no "Logged Off", so its
+    # last "[Logged On" line stood until the new client's own, and Kingdom Come, started on it 4 min
+    # before the new client had logged on, failed its licence check (SteamAPI init failed, 2026-12-03)
+    line = tail[tail.rfind("\n", 0, i) + 1:i]
+    try:
+        stamp = time.mktime(time.strptime(line.strip()[1:20], "%Y-%m-%d %H:%M:%S"))
+    except ValueError:
+        return True
+    return stamp >= started - 5
 
 
 def steam_launch(game, app_id, wait_s=900):

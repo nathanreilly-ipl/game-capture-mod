@@ -6,7 +6,10 @@ World frame: metres, right-handed, +Z up. Heading (degrees) is counter-clockwise
 
 Settings (job settings "adapter"):
     settle        ticks between a camera write and its capture (40; README: settle test)
-    step_scale    time scale while stepping the frozen world (0.1)
+    step_scale    time scale while stepping the frozen world (0.03; 0.1 until 2026-12-03, when a step under
+                  Proton was 9-27 ticks of 1.3-1.9 ms and steps came out 30.3-36.6 ms though they averaged
+                  1/30 s, QC rdr2-026: at 0.03 a tick is about a third of that, and each tick of a step
+                  is still the same game time, since shrinking the last ones kicks cloth, AGENTS.md 7)
     first_settle  ticks on the first shot before exposure is locked (90)
     clock_ms_per_minute  how many milliseconds of world time make a game minute during a take
                   (60000: real time; the game's own is 2000, a clock 30 times real time, under which
@@ -57,7 +60,7 @@ def game_dir():
 # camrig/v1 (x, y up, z) -> game (x, -z, y): rig +Y (up) to game +Z, rig +Z to game -Y.
 A = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]])
 
-DEFAULTS = {"settle": 40, "step_scale": 0.1, "first_settle": 90, "clock_ms_per_minute": 60000, "clock_settle": 240, "park_height": 10.0,
+DEFAULTS = {"settle": 40, "step_scale": 0.03, "first_settle": 90, "clock_ms_per_minute": 60000, "clock_settle": 240, "park_height": 10.0,
             "lock_white_point": True, "weather": "SUNNY", "step_view": "first"}
 
 
