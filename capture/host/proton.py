@@ -446,6 +446,57 @@ def _wine_cmd(t, *args):
             os.path.join(t["proton"], "files")] + list(args)
 
 
+# --- a Steam client offline (parallel copies of a Steam game) ----------------------------------------
+# One Steam account runs one game at a time online, but a second copy of a prefix whose client starts
+# in offline mode, with no network at all, runs the game beside the online one: RDR2 from a copy of the
+# Rockstar prefix reached its loader in 189 s (Steam offline, the Rockstar launcher let it through
+# without a sign-in) while the capture pool's online RDR2 went on capturing in the original prefix
+# (2026-12-03, out/probes/linux_port/scripts/offline_parallel_test.py). With no network the copy's
+# client cannot log in beside the online one either.
+OFFLINE_SETTLE_S = 45     # an offline client never logs on: a game is started this long after it is up
+
+
+def steam_offline(game):
+    """Whether the game's Steam client runs offline in this process: CAPTURE_STEAM_OFFLINE=1 (0 turns
+    it off), else on for a numbered parallel instance (capture/host/instances.py, instance 1 and up),
+    whose client must never log in beside instance 0's online one."""
+    v = os.environ.get("CAPTURE_STEAM_OFFLINE", "")
+    if v:
+        return v.lower() not in ("0", "false", "no")
+    try:
+        from . import instances
+        return int(instances.current()) >= 1
+    except Exception:
+        return False
+
+
+def _netless(cmd):
+    """cmd with no network (its own network namespace), through the Steam runtime's bubblewrap."""
+    rt = tools()["runtime"]
+    bwrap = os.path.join(rt, "pressure-vessel", "libexec", "steam-runtime-tools-0", "srt-bwrap") if rt else None
+    if not bwrap or not os.path.exists(bwrap):
+        raise HostError("no srt-bwrap in the Steam runtime (%s): an offline Steam client needs it" % rt)
+    return [bwrap, "--unshare-user", "--unshare-net", "--dev-bind", "/", "/", "--"] + list(cmd)
+
+
+def _offline_flags(game):
+    """The prefix's Steam client set to start offline (Steam/config/loginusers.vdf), every start: a
+    copied prefix gets the online client's file again whenever its base copy changes."""
+    p = os.path.join(drive_c(game), *STEAM_PARTS, "config", "loginusers.vdf")
+    if not os.path.exists(p):
+        raise HostError("no remembered Steam login in %s: sign in once online, then copy the prefix" % p)
+    text = open(p, encoding="utf-8", errors="replace").read()
+    new = text
+    for key in ("WantsOfflineMode", "SkipOfflineModeWarning"):
+        if re.search(r'"%s"\s+"\d"' % key, new):
+            new = re.sub(r'("%s"\s+)"\d"' % key, r'\g<1>"1"', new)
+        else:
+            new = re.sub(r'("RememberPassword"\s+"\d"\n)', r'\g<1>\t\t"%s"\t\t"1"\n' % key, new, count=1)
+    if new != text:
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(new)
+
+
 def wine_direct(game, *args, dll_overrides=None, cwd=None, wait=True, timeout=600, env=None):
     """Runs a Windows program in the game's prefix through Wine itself (see above). wait: returns the
     finished process (its output captured); otherwise starts it detached, its output in the game's log.
@@ -459,14 +510,17 @@ def wine_direct(game, *args, dll_overrides=None, cwd=None, wait=True, timeout=60
         env.update(extra)
     if not wait:
         _one_gpu()      # what it starts may be a game, or a Steam client that starts one
+    cmd = _wine_cmd(t, *args)
+    if steam_offline(game) and steam_exe(game):
+        cmd = _netless(cmd)     # the offline client and what it starts: no network (see steam_offline)
     if wait:
-        return subprocess.run(_wine_cmd(t, *args), env=env, cwd=_scratch(), stdin=subprocess.DEVNULL,
+        return subprocess.run(cmd, env=env, cwd=_scratch(), stdin=subprocess.DEVNULL,
                               capture_output=True, text=True, timeout=timeout)
     with open(os.path.join(_logs(), "%s.log" % game), "ab") as log:
         log.write(("\n=== %s (wine) %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), " ".join(args))).encode())
         log.flush()
         low = low_cpus() if env and env.get("WINE_CPU_TOPOLOGY") else None   # a game kept to CPUs 0-63 (low_cpus)
-        return subprocess.Popen(_wine_cmd(t, *args), env=env, cwd=_scratch(), stdin=subprocess.DEVNULL, stdout=log,
+        return subprocess.Popen(cmd, env=env, cwd=_scratch(), stdin=subprocess.DEVNULL, stdout=log,
                                 stderr=subprocess.STDOUT, start_new_session=True,
                                 preexec_fn=(lambda: os.sched_setaffinity(0, low)) if low else None)
 
@@ -550,6 +604,8 @@ def start_steam(game, wait_s=600):
         raise HostError("out/host/lib/tls32.so is not built (run: %s host setup): Steam's service is a 32-bit program" % CLI)
     if steam_running(game):
         return
+    if steam_offline(game):
+        _offline_flags(game)
     t = time.time()
     while _prefix_pids(game) and time.time() - t < 60:
         time.sleep(2)       # what a stop is still ending: a client started into a dying Wine server ends at once
@@ -567,9 +623,20 @@ def start_steam(game, wait_s=600):
 
 def steam_logged_on(game):
     """True once the prefix's running Steam client has logged on (its connection log says so after
-    the client's start)."""
+    the client's start). Offline (steam_offline) there is no logon: true once the client has run
+    OFFLINE_SETTLE_S."""
     log = os.path.join(drive_c(game), *STEAM_PARTS, "logs", "connection_log.txt")
     started = None
+    if steam_offline(game):
+        for pid in _prefix_pids(game):
+            try:
+                with open("/proc/%d/cmdline" % pid, "rb") as f:
+                    arg0 = f.read().split(b"\0")[0].decode(errors="replace").replace("\\", "/").lower()
+                if arg0.endswith("/steam/steam.exe"):
+                    return time.time() - os.stat("/proc/%d" % pid).st_mtime >= OFFLINE_SETTLE_S
+            except OSError:
+                pass
+        return False
     for pid in _prefix_pids(game):
         try:
             with open("/proc/%d/cmdline" % pid, "rb") as f:

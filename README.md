@@ -263,6 +263,16 @@ srun --exact --gres=gpu:1 -c 6 ./capture.sh host steam rdr2 --keep &   # the cli
   three starts, 2026-12-03). So a Steam-started game is closed with its own `launch --close`,
   which stops the whole shared prefix; the keeper starts a fresh client, and a game started next
   waits for that client's own logon (`steam_logged_on` reads only a logon after the client's start).
+  **Parallel copies offline** (2026-12-03): one account runs one game at a time online, but a copy of
+  the prefix whose client starts in offline mode with no network at all runs RDR2 or GTA V beside the
+  online one. From a copy of the Rockstar prefix RDR2 reached its loader in 189 s and GTA V in 150 s
+  (Steam offline, the Rockstar launcher let both through without a sign-in) while the capture pool's
+  online RDR2 went on capturing in the original. `CAPTURE_STEAM_OFFLINE=1`, or any numbered parallel
+  instance (`capture/host/instances.py`, instance 1 and up), makes `capture/host` write the offline
+  flags into the copy's `loginusers.vdf` at every start, run that prefix's Wine programs in their own
+  network namespace (the runtime's `srt-bwrap --unshare-net`; with no network the copy can never log
+  in beside the online client), and start a game 45 s after the offline client is up instead of
+  after a logon (`out/probes/linux_port/scripts/offline_parallel_test.py`, `offline_host_test.py`).
 - **32-bit Windows programs where 32-bit system calls are forbidden.** The CoreWeave containers
   kill every `int $0x80` call (seccomp), and Wine sets each thread's 32-bit `%fs` segment with
   one (`set_thread_area`; the 64-bit table has none). So the Linux Steam client cannot run there
