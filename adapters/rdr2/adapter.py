@@ -266,7 +266,9 @@ class RDR2Adapter(Adapter):
         r = self.sess.cmd("weather", name)
         self.sess.cmd("wait", 30)       # holding in the same frame keeps the old weather
         st = self.sess.cmd("weather", "hold")
-        if st["weather_next"] != r["weather_hash"]:
+        same = lambda a, b: int(float(a)) % (1 << 32) == int(float(b)) % (1 << 32)  # noqa: E731
+        # hashes from 2^31 up come back signed from one side (HIGHPRESSURE: 4121459557, 2026-12-03)
+        if not same(st["weather_next"], r["weather_hash"]):
             raise AdapterError("the weather did not change to %s (the game has %s)" % (name, st["weather_next"]))
         return r["weather"]
 
