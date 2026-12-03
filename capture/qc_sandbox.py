@@ -163,6 +163,9 @@ def wrap_fixer(cmd, env, *, clone, job_dir, rw=(), ro=(), cache=None, s=None):
     argv += ["--bind", view, out]
     for n in ("host", "config.json", "locations"):
         argv += _ro(os.path.join(out, n))
+    logs = os.path.join(view, "host_logs")          # Proton's logs (out/host/logs): the job's own
+    os.makedirs(logs, exist_ok=True)
+    argv += ["--bind", logs, os.path.join(out, "host", "logs")]
     for p in rw:
         argv += ["--bind", p, p]
     for p in ro:
