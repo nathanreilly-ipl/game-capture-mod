@@ -262,6 +262,34 @@ def close(win):
         x.XCloseDisplay(d)
 
 
+def grab_screen():
+    """A picture of the whole display (PIL image, its root window), or None: what a start that waited
+    in vain was facing (a launcher prompt, a menu, a dialog)."""
+    from PIL import Image
+    x = _xlib()
+    d = x.XOpenDisplay(proton.tools()["display"].encode())
+    if not d:
+        return None
+    try:
+        x.XDefaultRootWindow.restype = ctypes.c_ulong
+        x.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
+        x.XDisplayWidth.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        x.XDisplayHeight.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        w, h = x.XDisplayWidth(d, 0), x.XDisplayHeight(d, 0)
+        img = x.XGetImage(d, x.XDefaultRootWindow(d), 0, 0, w, h, 0xFFFFFFFF, 2)
+        if not img:
+            return None
+        im = img.contents
+        if im.bits_per_pixel != 32:
+            return None
+        raw = ctypes.string_at(im.data, im.bytes_per_line * im.height)
+        out = Image.frombuffer("RGB", (im.width, im.height), raw, "raw", "BGRX", im.bytes_per_line, 1).copy()
+        x.XFree(im.data)
+        return out
+    finally:
+        x.XCloseDisplay(d)
+
+
 def grab(win):
     """A picture of the window as it is on the display (PIL image), or None."""
     from PIL import Image

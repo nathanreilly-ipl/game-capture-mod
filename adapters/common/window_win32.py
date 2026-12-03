@@ -202,6 +202,15 @@ def paste(hwnd, text, hold_s=0.03):
     return True
 
 
+def grab_screen():
+    """A picture of the whole screen (PIL image), or None: what a start that waited in vain was facing."""
+    from PIL import ImageGrab
+    try:
+        return ImageGrab.grab(all_screens=True)
+    except OSError:
+        return None
+
+
 def grab(hwnd):
     """A picture of the window's client area as it is on screen (PIL image), or None."""
     from PIL import ImageGrab

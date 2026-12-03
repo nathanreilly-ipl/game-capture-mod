@@ -20,7 +20,7 @@ import time
 
 from capture import host
 
-from ..common import redlua
+from ..common import diag, redlua
 from . import install, window
 from .mem import find_pid
 from .session import CAPTURES, heartbeat_age
@@ -81,7 +81,9 @@ def start(game_dir, timeout=900, key_interval=5.0, log=print):
     seen, last_key, asked = None, 0.0, time.time()
     while heartbeat_age() > 3:
         if time.time() - t0 > timeout:
-            raise RuntimeError("no loader heartbeat after %d s (is the game in story mode with RedLua's Autorun on?)" % timeout)
+            shot = diag.save_screen("rdr2_start")
+            raise RuntimeError("no loader heartbeat after %d s (is the game in story mode with RedLua's Autorun on?)%s" % (
+                timeout, " (the screen then: %s)" % shot if shot else ""))
         if seen is None and time.time() - asked > 180 and not host.pids(install.EXE):
             # a request can be lost: Steam shows the game's licence once and drops the start, or was not
             # ready. A launcher that is up without the game gave the start up (GTA V's did, 2026-11-23:

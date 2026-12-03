@@ -22,7 +22,7 @@ import numpy as np
 
 from capture import host
 
-from ..common import mem, redlua, window
+from ..common import diag, mem, redlua, window
 
 
 @dataclass(frozen=True)
@@ -254,7 +254,9 @@ def drive(exchange, client=(2560, 1440), timeout=900, log=print, snapshots=None,
             log("clicked STORY MODE at %s" % (target,))
             last_click = time.time()
     else:
-        raise RuntimeError("%s did not reach story mode with the loader running in %d s" % (ed.name, timeout))
+        shot = diag.save_screen(ed.game + "_start")
+        raise RuntimeError("%s did not reach story mode with the loader running in %d s%s" % (
+            ed.name, timeout, " (the screen then: %s)" % shot if shot else ""))
     redlua.minimize_console()
     h = window.find_game_window(mem.find_pid(ed.exe), ed.window_class)
     window.focus(h)

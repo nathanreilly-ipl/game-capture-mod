@@ -13,6 +13,7 @@ returned (an HWND, or an X window id); adapters only pass it back.
     paste(handle, text) -> bool                     the text onto the clipboard, then Ctrl+V into the window
                                                     (a game whose console takes commands that way)
     grab(handle) -> PIL image of the window as it is on screen
+    grab_screen() -> PIL image of the whole screen (what a start that timed out was facing)
     close(handle) -> bool                           ask it to close, as its close button does
     hide(handle)                                    off the screen without closing it
     move(handle, x, y)                              its top left corner to a point of the screen
