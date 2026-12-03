@@ -262,6 +262,10 @@ class Witcher3Adapter(Adapter):
     def _running(self):
         if not host.process_running(paths.EXE_NAME):
             return False
+        if launch.crashed():
+            # its crash reporter is open and has the keyboard: the game takes no command again (the
+            # capture pool's scouts, 2026-12-03, three times on node 209-091); the worker restarts it
+            return False
         st = (self.sess or Session(log=lambda *a: None)).hello()
         return bool(st) and st.get("ingame") == "1"
 

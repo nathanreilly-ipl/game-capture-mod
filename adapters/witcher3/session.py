@@ -19,6 +19,8 @@ from the scripts log. What is The Witcher 3's own:
 """
 import os
 
+from capture.adapter import AdapterError
+
 from ..common import frames
 from ..common.console import ConsoleSession, Reply, fmt, pack, parse_kv, vec  # noqa: F401 (used by callers)
 from . import paths
@@ -32,6 +34,15 @@ class Session(ConsoleSession):
 
     def __init__(self, log=print, key_hold=0.02, key_gap=0.02):
         super().__init__(paths.EXE_NAME, paths.WINDOW_CLASS, paths.scripts_log, paths.exchange, log, key_hold, key_gap)
+
+    def _type(self, h, text):
+        try:
+            return super()._type(h, text)
+        except AdapterError:
+            from . import launch      # here, not at the top: launch imports this module
+            if launch.crashed():
+                raise AdapterError("The Witcher 3 crashed: its crash reporter is open and has the keyboard")
+            raise
 
     def command_text(self, op, seq, args):
         return "cm_%s(%s)" % (op, ", ".join([str(seq)] + [fmt(a) for a in args]))

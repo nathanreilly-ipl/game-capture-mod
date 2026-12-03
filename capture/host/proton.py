@@ -465,8 +465,10 @@ def wine_direct(game, *args, dll_overrides=None, cwd=None, wait=True, timeout=60
     with open(os.path.join(_logs(), "%s.log" % game), "ab") as log:
         log.write(("\n=== %s (wine) %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), " ".join(args))).encode())
         log.flush()
+        low = low_cpus() if env and env.get("WINE_CPU_TOPOLOGY") else None   # a game kept to CPUs 0-63 (low_cpus)
         return subprocess.Popen(_wine_cmd(t, *args), env=env, cwd=_scratch(), stdin=subprocess.DEVNULL, stdout=log,
-                                stderr=subprocess.STDOUT, start_new_session=True)
+                                stderr=subprocess.STDOUT, start_new_session=True,
+                                preexec_fn=(lambda: os.sched_setaffinity(0, low)) if low else None)
 
 
 def cpu_topology():
@@ -662,6 +664,20 @@ def ensure_prefix(game, app_id=None):
         json.dump(want, f)
 
 
+def low_cpus():
+    """This process's processors numbered below 64 when it also has ones from 64 up, else None. Wine
+    handles processors 0-63 only: in a job step given hyperthread siblings numbered 64 and up (the
+    capture pool's steps on node 209-091, 2026-12-03) Kingdom Come's processor survey crashed at start
+    and The Witcher 3 crashed three times in 25 minutes while the world ran, where on other steps it
+    ran for hours. A game started then keeps to the low ones (start, start_beside_steam)."""
+    try:
+        cpus = sorted(os.sched_getaffinity(0))
+    except AttributeError:
+        return None
+    low = [c for c in cpus if c < 64]
+    return low if low and len(low) < len(cpus) else None
+
+
 def start(game, exe, args=(), cwd=None, dll_overrides=None, app_id=None):
     """Starts the game's exe through Proton on the headless display; returns the process of the
     container (the game itself is found with pids()). dll_overrides: Wine's WINEDLLOVERRIDES for
@@ -670,8 +686,14 @@ def start(game, exe, args=(), cwd=None, dll_overrides=None, app_id=None):
     _one_gpu()
     ensure_display()
     ensure_prefix(game, app_id)
+    env = _env(game, app_id, dll_overrides)
+    low = low_cpus()
+    if low:
+        env["WINE_CPU_TOPOLOGY"] = "%d:%s" % (len(low), ",".join(str(c) for c in low))
     with open(os.path.join(_logs(), "%s.log" % game), "ab") as log:
-        log.write(("\n=== %s %s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), exe, " ".join(args))).encode())
+        log.write(("\n=== %s %s %s%s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), exe, " ".join(args),
+                                             " (CPUs %s)" % env["WINE_CPU_TOPOLOGY"] if low else "")).encode())
         log.flush()
-        return subprocess.Popen(_proton(t, exe, *args), cwd=cwd, env=_env(game, app_id, dll_overrides),
-                                stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        return subprocess.Popen(_proton(t, exe, *args), cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=log,
+                                stderr=subprocess.STDOUT, start_new_session=True,
+                                preexec_fn=(lambda: os.sched_setaffinity(0, low)) if low else None)
