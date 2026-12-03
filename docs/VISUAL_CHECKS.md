@@ -260,8 +260,11 @@ same patch of road comes out 0.57/0.20 of its centre brightness near the top/bot
 the game's renderer makes a point darker toward the frame's edges depending on its surroundings,
 like a local tone mapper (the exposure itself holds); not its HDR setting (open: ambient occlusion,
 volumetric and screen-space shadow settings one at a time). Its motion blur is also on (open). Its ReShade
-preset also still runs ChromaticAberration.fx and FakeHDR.fx, and Reality Redemption 2 is
-screen-space ray tracing (GI, AO, reflections, shadows).
+preset ran ChromaticAberration.fx and FakeHDR.fx until 2026-12-03, when they were taken out: over 30
+time steps at Saint Denis (`hold_step_check.py`) the roughness between steps fell from 1.45/0.90 to
+0.45/0.39 and the drift from 0.947/0.949 to 0.976/0.980; the corners stayed as they were (QC
+rdr2-002/009). Reality Redemption 2 is screen-space ray tracing (GI, AO, reflections, shadows) and
+accounts for about half of the remaining drift (neutral: 0.977/0.981 with fake HDR still on).
 
 ### D. Temporal rendering and noise
 

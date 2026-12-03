@@ -71,7 +71,12 @@ of them stops it from loading (its loader file goes, backed up).
   scripts, the game's visual set, VSync off.
 - **Visual set** (`adapters/<game>/visual/`). The add-on saves frames after ReShade's effects, so
   the preset is part of what a capture looks like. RDR2's is `visual/ReShadePreset.ini` (CAS,
-  chromatic aberration, colour matrix, deband, fake HDR, vibrance), installed as the game's
+  colour matrix, deband, vibrance; chromatic aberration and fake HDR were taken out on 2026-12-03:
+  chromatic aberration is a per-camera effect, and fake HDR's local contrast from blurs of 0.79-0.87
+  of the frame made each step differ: over 30 time steps at Saint Denis without the two, the
+  roughness between steps fell from 1.45/0.90 to 0.45/0.39, the pixels off by more than 12 from
+  3.2%/1.3% to 0.34%/0.01%, and the drift from 0.9465/0.9487 to 0.976/0.980; tools/hold_step_check.py,
+  out/checks/hold_step/20261203_000421_rdr2_as_is and _001910_rdr2_no_ca_fakehdr), installed as the game's
   `ReShadePreset.ini` together with the eight shader files it uses, pinned in the lockfile and
   downloaded from their repositories by `mods fetch`. `--no-preset` captures without effects
   instead. A preset you change in game is backed up before an install replaces it; to make the
