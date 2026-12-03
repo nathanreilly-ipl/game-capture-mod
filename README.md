@@ -254,6 +254,11 @@ srun --exact --gres=gpu:1 -c 6 ./capture.sh host steam rdr2 --keep &   # the cli
   check failed": `capture/host/alsa_null.conf` gives ALSA a silent default one); both games throw
   the settings file away when it names another graphics card (an install step writes this
   machine's); the client ends itself when a game it started is killed (`--keep` starts it again).
+  Before it ends it stalls: a game started on it then fails Steam's licence check though the
+  client reads as logged on (Kingdom Come after RDR2 was killed by signal: "SteamAPI init failed",
+  three starts, 2026-12-03). So a Steam-started game is closed with its own `launch --close`,
+  which stops the whole shared prefix; the keeper starts a fresh client, and a game started next
+  waits for that client's own logon (`steam_logged_on` reads only a logon after the client's start).
 - **32-bit Windows programs where 32-bit system calls are forbidden.** The CoreWeave containers
   kill every `int $0x80` call (seccomp), and Wine sets each thread's 32-bit `%fs` segment with
   one (`set_thread_area`; the 64-bit table has none). So the Linux Steam client cannot run there
