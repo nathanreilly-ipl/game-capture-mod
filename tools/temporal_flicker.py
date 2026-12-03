@@ -11,7 +11,10 @@ speed leave only their edges); flicker, which changes and changes back, does not
     share_over_12    share of pixels, over all clip frames, where that difference is above 12
     brightness_jitter    RMS of the same second difference of each frame's mean brightness
     first_step       mean |f[2] - f[1]| against the mean step between later neighbours (a first
-                     clip frame that differs, e.g. an exposure flash, shows as a ratio well over 1)
+                     clip frame that differs, e.g. an exposure flash, shows as a ratio well over 1).
+                     For the ST-DM rig's moving camera 2.1-2.5 is its path: its first step is its
+                     largest (0.031 m and 0.63 degrees against 0.004-0.022 m later at Legion Square),
+                     and it has no clip frame 1
     worst            the clip frames with the most roughness (where to look in the video)
     exposure_drift   the whole frame's brightness at the last clip frame against the first, from the
                      pixels that hardly change (ratio of their means; moving things left out): 1.0 is steady,
@@ -163,10 +166,18 @@ def measure(shots):
         drift.append(round(float(g[m].sum() / g0[m].sum()), 4) if m.any() else None)
     # per step, the change of whole-frame brightness over the pixels that hardly change (levels of 255):
     # a step over STEP_FLAG levels and 3x the median step is listed (an exposure or light switch)
+    # Over one set of pixels for every clip frame: those that hardly change in any of them. Each frame's
+    # own set made a moving camera's first frame (whose set held every edge the later ones drop) read
+    # 4-8 levels off the rest: a "blip" at the first clip frame of every moving camera in every game
+    # (QC rounds of 2026-12-02, gtave-005/029, rdr2-010), which the capture log's whole-frame
+    # luminance does not show. Where too few pixels stay in the common set (under 2%), each frame's own.
+    gs = [f.mean(axis=2) for f in fs]
+    common = (g0 > 20) & (g0 < 220)
+    for g in gs:
+        common &= np.abs(g - g0) < 0.25 * g0
     lv = []
-    for f in fs:
-        g = f.mean(axis=2)
-        m = (g0 > 20) & (g0 < 220) & (np.abs(g - g0) < 0.25 * g0)
+    for g in gs:
+        m = common if common.mean() >= 0.02 else (g0 > 20) & (g0 < 220) & (np.abs(g - g0) < 0.25 * g0)
         lv.append(float(g[m].mean()) if m.any() else float(g.mean()))
     dl = [lv[i + 1] - lv[i] for i in range(len(lv) - 1)]
     med = float(np.median(np.abs(dl))) if dl else 0.0
@@ -180,7 +191,7 @@ def measure(shots):
              and all(abs(dev[j]) < 0.5 * abs(dev[i]) for j in (i - 1, i + 1) if 0 <= j < len(dev))]
     return {"clip_frames": len(fs), "roughness": round(sum(per) / n, 4), "share_over_12": round(over / n, 5),
             "brightness_steps": [round(v, 3) for v in dl], "brightness_step_flags": step_flags,
-            "brightness_blips": blips,
+            "brightness_blips": blips, "level_pixels": round(float(common.mean()), 4),
             "brightness_jitter": round(jitter, 4), "brightness_first_last": [round(float(lum[0]), 2), round(float(lum[-1]), 2)],
             "first_step": round(steps[0], 3), "first_step_ratio": round(steps[0] / later, 2) if later else None,
             "worst": [{"clip_frame": frames[i + 1], "roughness": round(per[i], 3)} for i in worst],
