@@ -1,0 +1,74 @@
+"""Game instances without a game (capture/host/instances.py; from the capture pool's tests, test 9).
+
+    uv run --project . python tests/test_instances.py
+
+1. An instance of a game folder: big files hard links, small ones copies with paths rewritten, a big file the
+   game writes copied; a second prepare copies nothing.
+2. Under CAPTURE_INSTANCE, config.game() hands out the instance's game folder and prefix and no display of its
+   own; installed_game() keeps the installed ones.
+"""
+import json
+import os
+import shutil
+import sys
+import tempfile
+import time
+
+TMP = tempfile.mkdtemp(prefix="test_instances_")
+os.environ["CAPTURE_OUT"] = os.path.join(TMP, "out")
+os.environ.pop("CAPTURE_INSTANCE", None)
+os.makedirs(os.environ["CAPTURE_OUT"])
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from capture import config  # noqa: E402
+from capture.host import instances  # noqa: E402
+
+
+def main():
+    # 1
+    base = os.path.join(TMP, "game")
+    os.makedirs(os.path.join(base, "bin"))
+    big = os.path.join(base, "data.archive")
+    with open(big, "wb") as f:
+        f.write(b"\0" * (instances.SMALL_BYTES + 10))
+    os.utime(big, (time.time() - 86400 * 3, time.time() - 86400 * 3))
+    cache = os.path.join(base, "final.redscripts")
+    with open(cache, "wb") as f:
+        f.write(b"\1" * (instances.SMALL_BYTES + 10))
+    with open(os.path.join(base, "bin", "ReShade.ini"), "w") as f:
+        f.write("OutputDir=%s\n" % instances.win_forms(os.path.join(base, "bin", "exchange"))[1])
+    pre = os.path.join(TMP, "prefix")
+    os.makedirs(os.path.join(pre, "pfx"))
+    open(os.path.join(pre, "pfx", "user.reg"), "w").write("x")
+    rec = instances.prepare("fakegame", 2, base, pre, log=lambda *a: None)
+    g = rec["game_dir"]
+    assert os.stat(os.path.join(g, "data.archive")).st_ino == os.stat(big).st_ino
+    assert os.stat(os.path.join(g, "final.redscripts")).st_ino != os.stat(cache).st_ino
+    ini = open(os.path.join(g, "bin", "ReShade.ini")).read()
+    assert "instances" in ini and "\\fakegame\\2\\game\\bin\\exchange" in ini, ini
+    again = instances.prepare("fakegame", 2, base, pre, log=lambda *a: None)
+    assert again["game_files"]["copied"] == 0, again
+    print("1 ok: instance game folder: archive hard-linked, written cache copied, ini path rewritten; "
+          "a second prepare copies nothing")
+
+    # 2
+    with open(config.PATH, "w") as f:
+        json.dump({"games": {"fakegame": {"game_dir": base, "prefix": pre, "display": ":101"}}}, f)
+    assert config.game("fakegame")["game_dir"] == base
+    os.environ["CAPTURE_INSTANCE"] = "2"
+    try:
+        gi = config.game("fakegame")
+        assert gi["game_dir"] == instances.game_dir("fakegame", 2) and gi["prefix"] == instances.prefix_dir("fakegame", 2), gi
+        assert "display" not in gi, gi
+        assert config.installed_game("fakegame")["game_dir"] == base
+    finally:
+        os.environ.pop("CAPTURE_INSTANCE", None)
+    print("2 ok: config.game() under CAPTURE_INSTANCE=2 gives the instance's folders and no display")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    finally:
+        shutil.rmtree(TMP, ignore_errors=True)
+    print("all ok")

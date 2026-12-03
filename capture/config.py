@@ -15,6 +15,19 @@ def load():
 
 
 def game(name):
+    """The game's settings on this machine; under CAPTURE_INSTANCE, the instance's own game folder and
+    prefix instead of the installed ones, and no display of its own (the instance's is CAPTURE_DISPLAY):
+    capture/host/instances.py."""
+    g = load().get("games", {}).get(name, {})
+    from .host import instances
+    if instances.current():
+        g = dict(g, **instances.overrides(name))
+        g.pop("display", None)
+    return g
+
+
+def installed_game(name):
+    """The game's settings as installed, whatever instance this process is."""
     return load().get("games", {}).get(name, {})
 
 

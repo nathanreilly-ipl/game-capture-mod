@@ -32,6 +32,7 @@ import tempfile
 import time
 
 from .. import config, paths
+from . import instances
 
 CLI = "./capture.sh"
 WINE_USER = "steamuser"     # the Windows user of a Proton prefix
@@ -194,7 +195,8 @@ def x_env():
 def _scratch(*parts):
     """A folder of ours on this node's own disk (sockets and mount points do not belong on a
     shared file system)."""
-    d = os.path.join(tempfile.gettempdir(), "capture_host_%d" % os.getuid(), *parts)
+    k = instances.current()   # an instance of a game has its own (capture/host/instances.py)
+    d = os.path.join(tempfile.gettempdir(), "capture_host_%d%s" % (os.getuid(), "_i%d" % k if k else ""), *parts)
     os.makedirs(d, mode=0o700, exist_ok=True)
     return d
 
@@ -224,6 +226,18 @@ def use_display(game):
 def prefix(game):
     """The game's Proton prefix folder (STEAM_COMPAT_DATA_PATH); its C: drive is pfx/drive_c."""
     return config.game(game).get("prefix") or os.path.join(paths.OUT, "proton", _PREFIX_OF.get(game, game))
+
+
+def _run_prefix(game):
+    """prefix() for starting something in it: a numbered instance (CAPTURE_INSTANCE >= 1) runs only in
+    its own copy. One not prepared yet gets the installed prefix from prefix() (its paths are asked for
+    before the pool prepares it), and must not start there, beside instance 0's online Steam client."""
+    p = prefix(game)
+    k = instances.current()
+    if k and instances.owner(p) != k:
+        raise HostError("instance %d of %s is not prepared (capture/host/instances.py prepare): not starting it in "
+                        "the installed prefix %s" % (k, game, p))
+    return p
 
 
 def drive_c(game):
@@ -274,10 +288,27 @@ def _own_pids():
                 pass
 
 
+def _instance_of(pid):
+    """The game instance a process belongs to, by its WINEPREFIX (capture/host/instances.py); -1 when
+    its environment cannot be read (it is then nobody's, not the installed game's: an offline
+    instance's Wine runs in a user namespace of its own)."""
+    try:
+        with open("/proc/%d/environ" % pid, "rb") as f:
+            env = f.read().split(b"\0")
+    except OSError:
+        return -1
+    for e in env:
+        if e.startswith(b"WINEPREFIX="):
+            return instances.owner(e[11:].decode("utf-8", "replace"))
+    return 0
+
+
 def pids(exe_name):
     """Processes of ours whose program is this Windows exe (Wine keeps the exe's Windows path as
-    the process's first argument)."""
+    the process's first argument), of this process's game instance only: two instances of one game
+    on a node must not take each other's process for their own."""
     found = []
+    k = instances.current()
     for pid in _own_pids():
         try:
             with open("/proc/%d/cmdline" % pid, "rb") as f:
@@ -285,7 +316,8 @@ def pids(exe_name):
         except OSError:
             continue
         if arg0.replace("\\", "/").rsplit("/", 1)[-1].lower() == exe_name.lower() and (":" in arg0 or "\\" in arg0):
-            found.append(pid)
+            if _instance_of(pid) == k:
+                found.append(pid)
     return found
 
 
@@ -375,7 +407,7 @@ def _env(game, app_id=None, dll_overrides=None):
     env = {k: v for k, v in os.environ.items()
            if k not in ("LD_LIBRARY_PATH", "PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV", "PYTHONUNBUFFERED")}
     env.update(DISPLAY=t["display"], XDG_RUNTIME_DIR=_scratch("xdg"),
-               STEAM_COMPAT_CLIENT_INSTALL_PATH=_scratch("steam"), STEAM_COMPAT_DATA_PATH=prefix(game))
+               STEAM_COMPAT_CLIENT_INSTALL_PATH=_scratch("steam"), STEAM_COMPAT_DATA_PATH=_run_prefix(game))
     if not os.path.isdir("/proc/asound") or not glob.glob("/proc/asound/card*"):
         # no sound hardware: a default device that plays nothing (alsa_null.conf says why)
         env["ALSA_CONFIG_PATH"] = "/usr/share/alsa/alsa.conf:" + os.path.join(os.path.dirname(os.path.abspath(__file__)), "alsa_null.conf")
@@ -429,7 +461,7 @@ def _wine_env(game, dll_overrides=None, cwd=None):
     env.update(PROTON_ENV)
     if os.environ.get("CAPTURE_WINEDEBUG"):
         env["WINEDEBUG"] = os.environ["CAPTURE_WINEDEBUG"]
-    env.update(WINEPREFIX=os.path.join(prefix(game), "pfx"),
+    env.update(WINEPREFIX=os.path.join(_run_prefix(game), "pfx"),
                WINEDLLPATH=":".join(os.path.join(files, "lib", d) for d in ("wine/nvidia-libs/nvml/wine", "vkd3d", "wine")),
                WINEDLLOVERRIDES=(dll_overrides + ";" if dll_overrides else "") + PROTON_OVERRIDES,
                PROTON_DISABLE_LSTEAMCLIENT="1",     # Wine's loader: no stand-in when steamclient64.dll is loaded
