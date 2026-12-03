@@ -99,8 +99,12 @@ class RDR2Adapter(Adapter):
     # Shadows change once on a take's first steps (Saint Denis, 2026-11-24: a house's gable sunlit
     # in clip frames 1-2, in shade from 3 on, in two of four takes): the take loop steps this many
     # times before clip frame 1 (capture/runner.py). 3 until QC round 2 (2026-12-02), when the fixed
-    # cameras still brightened 1.2-2.7% over the first 10 clip frames and then held (rdr2-009)
-    preroll_steps = 15
+    # cameras still brightened 1.2-2.7% over the first 10 clip frames and then held (rdr2-009); 15
+    # until round 4 (2026-12-03), when they still moved 1-3% over the first 12-18 clip frames. Held,
+    # the picture does not move (one pose every 200 frames over 3,000: 80.80 throughout, Saint Denis);
+    # it is the steps that move it, mostly through Reality Redemption 2, about 30 of them before it
+    # holds. So 45 (about 45 s more per take at step_scale 0.03)
+    preroll_steps = 45
 
     def __init__(self, settings=None):
         super().__init__(dict(DEFAULTS, **(settings or {})))
