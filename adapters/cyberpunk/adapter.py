@@ -603,6 +603,7 @@ class CyberpunkAdapter(Adapter):
         self.exposure = {"mode": "meter", "held_by": "the held real-time clock", "metered_at": self.METER_LUM,
                          "views": [sh2.get("name") for sh2 in shots], "view_brightness": [round(b, 2) for b in bright],
                          "chosen": sh.get("name"), "brightness_auto": round(auto, 2)}
+        self._meter_view = sh
         s = first_shot
         self._pose(s["pos"], s["right"], s["fwd"], s["up"], s["vfov_deg"])
 
@@ -644,11 +645,13 @@ class CyberpunkAdapter(Adapter):
 
     def set_camera(self, shot):
         self._pose(shot["pos"], shot["right"], shot["fwd"], shot["up"], shot["vfov_deg"])
+        self._shot_since_pose = False
 
     def _file(self, rel):
         return os.path.join(self.exchange, *rel.split("/"))
 
     def capture(self, path, settle):
+        self._shot_since_pose = True
         r = self.sess.cmd("shoot", int(settle or self.settings["settle"]), "shot", timeout=120)
         more = []
         for i in range(max(1, int(self.settings.get("accumulate") or 1)) - 1):
@@ -678,6 +681,14 @@ class CyberpunkAdapter(Adapter):
         """Exactly `seconds` of world time: the world runs at a reduced time dilation, in stages
         ten times slower each as the target comes near, and is held again. The parked player fell
         a little meanwhile, so it is parked again and the camera's anchor measured again."""
+        if (self.clock_held and getattr(self, "_meter_view", None) is not None and getattr(self, "_shot_since_pose", False)
+                and self.exposure and self.exposure.get("mode") == "meter"):
+            # A step runs the real-time clock for its 1/fps, and auto-exposure with it: it would adapt
+            # towards whichever shot came last (QC round 6, cyberpunk-014: whole-frame steps of 1-2% at
+            # single clip frames at Cherry). So a step between shots shows the view the exposure was
+            # metered on. The pre-roll's own views (set without a shot after them) are left as they are.
+            sh = self._meter_view
+            self._pose(sh["pos"], sh["right"], sh["fwd"], sh["up"], sh["vfov_deg"])
         if self.clock_held:
             # the clock our plug-in holds drives the game's frame time: slowing it alone, with no
             # time dilation, moves the simulation and everything on that clock (screens, foliage)
