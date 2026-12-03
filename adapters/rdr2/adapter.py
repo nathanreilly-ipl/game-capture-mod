@@ -15,6 +15,11 @@ Settings (job settings "adapter"):
                   tools/hold_step_check.py). 0 leaves the game's. Given back when the take ends
     clock_settle  ticks after setting the clock (240)
     weather       the weather set and held at a location after the teleport (SUNNY; "free" leaves the game's)
+    step_view     "first": every time step renders the take's first pose, the view the exposure was
+                  locked on ("last" leaves whichever shot came last). The photo-mode exposure lock holds
+                  only while the world is frozen: in a step the eye adapts towards the view on screen, so
+                  the clips drifted -8% to +2.5% over their first 12-18 clip frames and then held, the
+                  sign set by the views the steps happened to show (QC round 4, rdr2-009, 2026-12-03)
     park_height   metres to park the hidden player above the location during a take (10; 0 =
                   stay at the spot). Measured 2026-11-20: 200 m costs no render detail; in Rhodes
                   10, 30 and 200 m did not change the number of people near the spot
@@ -53,7 +58,7 @@ def game_dir():
 A = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]])
 
 DEFAULTS = {"settle": 40, "step_scale": 0.1, "first_settle": 90, "clock_ms_per_minute": 60000, "clock_settle": 240, "park_height": 10.0,
-            "lock_white_point": True, "weather": "SUNNY"}
+            "lock_white_point": True, "weather": "SUNNY", "step_view": "first"}
 
 
 def _rz(deg):
@@ -304,6 +309,7 @@ class RDR2Adapter(Adapter):
             raise AdapterError("render camera frame not found (%d candidates)" % len(chosen))
         self.frame = chosen[0]
         self.set_camera(first_shot)
+        self._step_shot = first_shot
         self.sess.cmd("wait", self.settings["first_settle"])
         self.sess.cmd("exposure", "lock")
         if self.settings.get("lock_white_point") and os.path.exists(os.path.join(self.dlss5.folder, "OptiScaler.asi")):
@@ -327,6 +333,8 @@ class RDR2Adapter(Adapter):
         reach the nearest tick to `seconds` plus what the earlier steps missed by, so a take's
         clip frames stay on 1/fps however the ticks fall (each step within half a tick)."""
         target = float(seconds) + self._step_debt
+        if self.settings.get("step_view") == "first" and getattr(self, "_step_shot", None):
+            self.set_camera(self._step_shot)    # the eye adapts during a step: always to the locked view
         r = self.sess.cmd("advance", "%.9f %.4f" % (max(target, 0.0), self.settings["step_scale"]), timeout=120)
         advanced = float(r["advanced_s"])
         self._step_debt = target - advanced
