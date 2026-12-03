@@ -6,6 +6,10 @@ go through it for every fault in seven categories; Nathan reviews it on the QC s
 master session triages what they found and fixes it; the next round shows whether the fixes held.
 Every finding lives in the game's ledger across its rounds, so nothing found is lost between rounds.
 
+Since 2026-12-03 the fixes are made by fixer agents on the QC host (Nathan): one Claude session per GPU,
+each on one game at a time in a sandbox with its own clone and its own instance of the game; the
+master session reviews what they change outside the game's own folder and merges it ("Fixers").
+
 Before 2026-12-02 the reviews ran on the Windows PC and rounds travelled over S3 (rounds up to RDR2
 1, GTA V 3, Cyberpunk 4, The Witcher 3 6, KCD 1); `capture qc import` brought them and their
 findings into the ledger (see "History").
@@ -24,6 +28,10 @@ findings into the ledger (see "History").
   reviewer daemon (`capture qc watch`), one per round, at most two at once, each in its own sandbox.
   They read the round's data, run the QC tools on it and write findings; they never touch a game,
   the repository or anything outside their round's `feedback/`.
+- **Fixer agents:** headless Claude Code (Opus, medium effort), started by the QC host (`capture qc
+  host`), one per GPU, four at most, each fixing one game's reviewed round in a sandbox ("Fixers"). A
+  fix confined to `adapters/<game>/` is merged by the host's merge gate; anything else waits for the
+  master session.
 - **The Windows session:** brings new games to a first working capture (scripts, scouting, an
   initial set of photorealism mods, a clean-slate install), so the Linux port is not a confound
   there. It takes no part in reviews any more.
@@ -148,6 +156,77 @@ parts of `/proc`, so the node's `/proc` is bound rather than mounted fresh. Its 
 all passed on slurm-rtxp6000-209-091, 2026-12-02. Run it on a new kind of node or after changing
 the sandbox.
 
+## Fixers
+
+The QC host (`capture qc host`, capture/qc_fix.py) runs the reviewers as `qc watch` does and, beside
+them, fixer slots: each slot a Slurm step of the host's job with one GPU and 8 real cores (Wine uses
+CPUs below 64 only). A game goes round this loop, one job at a time (Nathan, 2026-12-03):
+
+1. **Fix job.** A fixer gets the round's report, findings and the game's ledger (Nathan's verdicts
+   weigh most) and its prompt (`docs/qc/fixer.md`). It triages every open finding, finds causes with
+   probes, fixes, checks each fix with targeted measurements (a probe, `hold_step_check`, a short
+   clip), commits on `fix/<game>-round-NN` and writes its hand-off (`handoff.json`: summary, a triage
+   line per open finding with numbers, the next round's plan, notes, docs text, questions). It does
+   not build the round. Budget 8 hours, then a last turn to commit and hand off; up to two more passes
+   of the same session while the hand-off misses a triage line.
+2. **Merge gate.** Every changed file under `adapters/<game>/`, nothing left uncommitted, a clean
+   rebase onto master, the no-game tests and `tools/check_lua.py` passing: the host fast-forwards
+   master in the main repository (only while it is on master, and git refuses where a local change
+   would be overwritten), pushes, applies the triage and notes, and queues the round job (event
+   `fix_merged`). Anything else: event `fix_ready` for the master session, which approves
+   (`capture qc fix approve <job>`: the same gate without the folder rule, or `--merged <sha>` after
+   merging by hand) or denies (`capture qc fix deny <job> --note "..."`: the job goes back first in
+   line, on its branch, its Claude session resumed with the note).
+3. **Round job.** No agent: in the slot's clone at the merge commit, the fixed round's takes again
+   (the hand-off's `round_plan`: which to retake, which to reuse, settings), then `tools/qc_round.py`
+   builds round N+1; the host pushes its tag and queues it for the reviewers (`fix_round_queued`).
+4. The reviewers review round N+1; once reviewed, the game can have its next fix job.
+
+**Order:** a free slot takes a round job first, then a denied fix, then the game whose latest review
+finished longest ago and still has open findings. A game is held from its fix job until its next
+round is reviewed, so no two jobs work on one game and each fix starts from a master holding the
+game's earlier fixes. `capture qc fix hold <game>` keeps a game away (the master session working on it
+itself), `release` gives it back; `capture qc fix config --set games='["kcd", ...]'` limits the
+fixers to some games.
+
+**Where:** each slot keeps a clone, `~/projects/game-capture-mod-fix-<slot>` (`git clone --shared`:
+the main repository's objects borrowed read-only, so a fixer cannot move master; its own `.venv`);
+the gate has its own, `~/projects/game-capture-mod-gate`. Each game has one fixers' instance
+(`capture/host/instances.py`, instance 50; the capture pool uses 1-8), made or brought up to date from
+the installed game at each job's start, the job's branch's scripts installed into it
+(`install --only scripts`, the instance's own install record). Slot k uses display `:160+k`.
+`out/qc/fix/`: `state.json` (each game's stage and each job), `jobs/<id>/` (job.json, prompt.md, the
+agent's output and stderr, `handoff/`, the fixer's own `out/`, result.json, the step's log),
+`cache/<game>/` (shader caches kept between jobs).
+
+### The fixers' sandbox
+
+Bubblewrap again (`capture/qc_sandbox.py` wrap_fixer), as for reviewers but for a session that runs
+a game:
+
+- **writable:** its clone (its branch, its `.venv`), its game's instance (game folder and Proton
+  prefix), its job's own `out/` (takes, probes, logs it makes), its hand-off folder, its Claude
+  config folder and home, a private `/tmp`;
+- **read-only:** the system and `/sys`; the GPU device nodes (the step's cgroup lets one GPU
+  through); `out/host` (Proton, the Steam runtime, Xvfb, the NVIDIA driver); `out/config.json`,
+  `out/locations`; the round it fixes, the game's ledger and notes, the takes the round was built
+  from; the main repository's git objects; the camera-rig repository; uv and its Pythons, the conda
+  environment (ffmpeg), the claude install;
+- **not there:** the rest of `out/` (other games, other fixers' instances, the capture pool, the QC
+  site), the main working copy and its refs, the rest of home (`~/.ssh`, `~/.aws`, git credentials,
+  other projects), the Slurm socket; its own user, PID, IPC and UTS namespaces, so it can signal
+  nothing outside and everything it started ends with it;
+- the network is shared (the API); there are no credentials inside for S3, git pushes or a Steam
+  login, and Steam games run their client offline in the instance;
+- the `out/` it sees sits at out/'s real path and the repository's `out` link points there, so the
+  Proton prefix's symlinks into `out/host` and the instance's rewritten paths resolve as outside.
+
+One gap: an instance's large game files are hard links into the installed game, so a write to one
+would change the installed game too. The job's runner compares them before and after
+(`fix_touched_installed_game` if one changed). `capture qc fix check --game <g> [--start]`, in a GPU
+step, proves the sandbox on a node: what is writable and hidden, the GPU, nested namespaces (Xvfb's
+helper, the offline Steam client), the game started and driven in its instance, a Claude answer.
+
 ## The ledger
 
 `out/qc/<game>/ledger.json`, one entry per finding id (`<game>-NNN`, from the game's counter, the
@@ -201,18 +280,23 @@ appears when `qc_round.py` writes it, findings when `report` writes them; the pa
 
 `out/qc_site/events/<stamp>_<kind>_<game>_round-NN.json`, kinds `review_done` (summary, problem
 count, carried ids), `review_failed` (why), `human_submit` (the submission's file, new ids, the
-note). `capture qc events` lists those not handled; `capture qc events --done <file> ... [--note]`
+note), and from the fixers (`review: "fix"`, with the job): `fix_ready` (waits for the master
+session: files, why, summary), `fix_merged` (merged by the gate or approved), `fix_failed` (no
+usable hand-off), `fix_nothing` (no commits: triage applied, no round job), `install_changed` (merged
+scripts or install steps: the shared install needs `capture install`, ask the capture pool first),
+`fix_touched_installed_game`, `fix_round_queued`, `fix_round_failed`, `fix_host_error`. `capture qc events` lists those not handled; `capture qc events --done <file> ... [--note]`
 marks them handled (a `.done` file beside each). Events stay until marked, so a master session that
 restarts picks up where it left off.
 
 ## Running it
 
-Two process-host runs (`~/projects/process-host`; the default CPU host: rtxp6000, 8 CPUs, 32 GB, no
-GPU, `~/.config/process-host/config.toml`), one Slurm job between them:
+Two process-host runs (`~/projects/process-host`, `~/.config/process-host/config.toml`), one Slurm
+job between them. With fixers the host job needs a GPU per fixer (4 GPUs, about 40 CPUs, 240 GB);
+`qc host` replaces `qc watch` (reviewers only: `qc watch`, or `qc host --fixers 0`):
 
 ```bash
 process-host add qc-site   --cwd ~/projects/game-capture-mod --run-dir ~/projects/game-capture-mod/out/qc_site -- ./capture.sh qc site --port 8765
-process-host add qc-review --cwd ~/projects/game-capture-mod --run-dir ~/projects/game-capture-mod/out/qc_site -- ./capture.sh qc watch
+process-host add qc-host   --cwd ~/projects/game-capture-mod --run-dir ~/projects/game-capture-mod/out/qc_site -- ./capture.sh qc host
 process-host status        # both running, on which job and node
 ```
 
@@ -254,7 +338,9 @@ What the CoreWeave session does to run the loop. Everything it needs is here and
 2. Watch `out/qc_site/events/` for new `*.json` without `.done` (a Monitor polling
    `capture qc events`), and handle each as below. Never ignore one; mark it done only when handled.
 
-**On `review_done <game> <round>`:**
+**On `review_done <game> <round>`:** a game the fixers take (`capture qc fix status`: not held, in
+`games` if that is set) needs nothing more than a look at the summary: its fix job follows by itself.
+For a held game the master session does the fix itself:
 1. Read `feedback/report.md` and `findings.json`: the findings, the carried ids, the reviewer's
    requests and problems. The site shows the same with the evidence.
 2. Triage every finding: check it against the round's frames and the tools (reviewers are allowed
@@ -275,6 +361,21 @@ disagree on a finding means look again before fixing it, and say what you conclu
 note). If the round he reviewed is not the game's newest, check whether a newer round's review
 already covers it (the ledger's history) before acting. Answer his note in the conversation if it
 asks something. Mark the event done.
+
+**On `fix_ready <game> <round>`** (a fix outside `adapters/<game>/`, or one the gate refused): read
+the job's hand-off and the diff (`git log -p master..fix/<game>-round-NN`). Shared code must keep
+every other game's default behaviour and the capture pool's runs unchanged. Approve
+(`capture qc fix approve <job>`; after a hand merge, `--merged <sha>`), or deny with what to change
+(`capture qc fix deny <job> --note "..."`). Add the hand-off's `docs` text to README/VISUAL_CHECKS.md
+and answer its `questions` (or take them to Nathan). Mark the event done.
+
+**On `fix_merged`:** read the hand-off's summary and `docs`, add the docs text, tell Nathan in a line
+when a fix matters. **On `install_changed`:** the merged scripts or install steps reach the shared
+install only by `capture install <game>` (`--only scripts` for scripts): ask the capture pool first
+(RDR2 and GTA V instances hard-link the installed game's big files). **On `fix_failed`,
+`fix_round_failed`, `fix_nothing`, `fix_touched_installed_game`, `fix_host_error`:** read the job's
+folder (`out/qc/fix/jobs/<job>/`), fix the cause; `capture qc fix round <game>` runs a failed round
+job again, `deny` sends a fix back, `release`/`hold` decide whether the fixers take the game again.
 
 **On `review_failed`:** read `feedback/agent_stderr.log` and the last `agent_output*.json`; fix the
 cause (the prompt, the sandbox, a tool) and `capture qc enqueue <game> <round> --redo`.

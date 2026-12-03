@@ -303,6 +303,47 @@ def cmd_worker(a):
     print("%d jobs" % n)
 
 
+def cmd_qc_fix(a):
+    from . import config, qc_fix
+    c = a.fix_cmd
+    if c == "status":
+        print(qc_fix.status_text())
+    elif c == "config":
+        vals = {}
+        for kv in a.set:
+            k, _, v = kv.partition("=")
+            try:
+                vals[k] = json.loads(v)
+            except ValueError:
+                vals[k] = v
+        if vals:
+            config.set_section("qc_fix", **vals)
+        print(json.dumps(qc_fix.settings(), indent=1))
+    elif c == "approve":
+        print(qc_fix.approve(a.job, note=a.note, merged_sha=a.merged))
+    elif c == "deny":
+        print(qc_fix.deny(a.job, a.note))
+    elif c in ("hold", "release"):
+        hold = set(qc_fix.settings().get("hold") or [])
+        (hold.add if c == "hold" else hold.discard)(a.game)
+        config.set_section("qc_fix", hold=sorted(hold))
+        print("held: %s" % (", ".join(sorted(hold)) or "none"))
+    elif c == "round":
+        st = qc_fix.load_state()["games"].get(a.game) or {}
+        if not st.get("job") or not (qc_fix.load_state()["jobs"].get(st["job"]) or {}).get("merged"):
+            raise SystemExit("%s has no merged fix job to build a round from" % a.game)
+        qc_fix.set_game(a.game, stage="merged", job=st["job"])
+        print("%s: round job queued (job %s)" % (a.game, st["job"]))
+    elif c == "check":
+        res = qc_fix.check(a.game, slot=a.slot, start=a.start, ask_claude=not a.no_claude)
+        for name, (ok, detail) in res.items():
+            print("%s  %s %s" % ("ok  " if ok else "FAIL", name, detail))
+        if not all(ok for ok, _ in res.values()):
+            raise SystemExit(1)
+    elif c == "run":
+        raise SystemExit(qc_fix.run_job(a.job, a.slot, a.kind))
+
+
 def cmd_qc(a):
     from . import config, qc
     over = {k: getattr(a, k, None) for k in ("max_agents", "model", "claude", "agent_cmd", "s3_root", "s3_endpoint",
@@ -333,6 +374,12 @@ def cmd_qc(a):
         qc.push(a.game, a.round, dest=a.dest, **over)
     elif a.qc_cmd == "watch":
         qc.watch(**over)
+    elif a.qc_cmd == "host":
+        from . import qc_fix
+        fs = qc_fix.settings(fixers=a.fixers)
+        qc.watch(fixers=qc_fix.Fixers(fs) if int(fs["fixers"]) > 0 else None, **over)
+    elif a.qc_cmd == "fix":
+        cmd_qc_fix(a)
     elif a.qc_cmd == "site":
         from . import qc_site
         if a.url:
@@ -587,6 +634,35 @@ def main(argv=None):
     s3_opts(p)
     p = qs.add_parser("watch", help="the reviewer daemon: reviews every queued round, for good (process-host run qc-review)")
     agent_opts(p)
+    p = qs.add_parser("host", help="the QC host: reviewers and fixers, for good (process-host run qc-host; docs/QC_LOOP.md)")
+    agent_opts(p)
+    p.add_argument("--fixers", type=int, help="fixer slots, one GPU each (default: qc_fix settings, 4; 0: reviewers only)")
+    p = qs.add_parser("fix", help="the QC fixers (capture/qc_fix.py): status, approve, deny, hold, release, round, check, run")
+    fs = p.add_subparsers(dest="fix_cmd", required=True)
+    fs.add_parser("status", help="games, stages and what waits for the master session")
+    f = fs.add_parser("config", help="show or set the fixers' settings (out/config.json qc_fix)")
+    f.add_argument("--set", action="append", default=[], metavar="KEY=JSON", help="e.g. fixers=4, games='[\"kcd\"]'")
+    f = fs.add_parser("approve", help="merge a fix that waits for the master session; its round job follows")
+    f.add_argument("job")
+    f.add_argument("--note", default="")
+    f.add_argument("--merged", metavar="SHA", help="merged by hand already: record it and go on to the round job")
+    f = fs.add_parser("deny", help="send a fix back to a fixer: the same branch, its session resumed with the note")
+    f.add_argument("job")
+    f.add_argument("--note", required=True)
+    for n, h in (("hold", "keep a game away from the fixers"), ("release", "give a held game back to the fixers")):
+        f = fs.add_parser(n, help=h)
+        f.add_argument("game")
+    f = fs.add_parser("round", help="queue a game's round job again (after a failed one)")
+    f.add_argument("game")
+    f = fs.add_parser("check", help="prove the fixers' sandbox on this node (run it in a GPU step)")
+    f.add_argument("--game", required=True)
+    f.add_argument("--slot", type=int, default=0)
+    f.add_argument("--start", action="store_true", help="also start the game in the fixers' instance and drive it")
+    f.add_argument("--no-claude", action="store_true")
+    f = fs.add_parser("run", help="one job in this process (what a fixer slot's Slurm step runs)")
+    f.add_argument("job")
+    f.add_argument("--slot", type=int, required=True)
+    f.add_argument("--kind", choices=("fix", "round"), required=True)
     p = qs.add_parser("site", help="the QC site (process-host run qc-site); --url: how to reach it")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--host", default="0.0.0.0")

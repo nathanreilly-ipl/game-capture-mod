@@ -944,11 +944,12 @@ def status_text():
 
 
 # --- the reviewer daemon -----------------------------------------------------------------------
-def watch(**over):
+def watch(fixers=None, **over):
     """Reviewers for every queued round, for good (process-host run qc-review): `run`, never returning.
     On SIGTERM (process-host moving to a new job) it stops its reviewers and exits 143, leaving their
     games "reviewing"; when started again it resumes each such review in the same Claude session
-    (its id was given at the first pass), or reviews the round again if that cannot be done."""
+    (its id was given at the first pass), or reviews the round again if that cannot be done.
+    fixers: the QC host's fixer slots (capture/qc_fix.py Fixers), ticked in the same loop."""
     s = settings(**over)
     n = max(1, int(s["max_agents"]))
     stop = {"now": False}
@@ -984,9 +985,14 @@ def watch(**over):
         while waiting and len(running) < n and not stop["now"]:
             g = waiting.pop(0)
             running[g] = start(g, game_state(g)["round"], s)
+        if fixers is not None and not stop["now"]:
+            try:
+                fixers.tick()
+            except Exception as e:     # a fault in the fixers' bookkeeping must not stop the reviewers
+                print("%s fixers: %s: %s" % (_now(), type(e).__name__, e), flush=True)
         if time.time() - last > 600:
-            print("%s %s" % (_now(), " | ".join("%s r%d pass %d" % (g, r["rnd"], r["pass"]) for g, r in running.items())
-                             or "idle"), flush=True)
+            print("%s %s%s" % (_now(), " | ".join("%s r%d pass %d" % (g, r["rnd"], r["pass"]) for g, r in running.items())
+                               or "no reviewer", " || " + (fixers.status() or "no fixer") if fixers is not None else ""), flush=True)
             last = time.time()
         for _ in range(int(s["watch_poll_s"])):
             if stop["now"]:
@@ -994,6 +1000,8 @@ def watch(**over):
             time.sleep(1)
     for g, r in running.items():
         r["p"].terminate()
+    if fixers is not None:
+        fixers.stop()
     for g, r in running.items():
         try:
             r["p"].wait(timeout=60)

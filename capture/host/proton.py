@@ -28,6 +28,7 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -502,8 +503,20 @@ def steam_offline(game):
         return False
 
 
+def _foreign_proc():
+    """Whether this process sees a /proc of another PID namespace than its own (inside the QC fixers'
+    sandbox: a PID namespace of its own, the node's /proc bound in)."""
+    try:
+        return int(os.readlink("/proc/self")) != os.getpid()
+    except (OSError, ValueError):
+        return False
+
+
 def _netless(cmd):
-    """cmd with no network (its own network namespace), through the Steam runtime's bubblewrap."""
+    """cmd with no network (its own network namespace), through the Steam runtime's bubblewrap; inside
+    a sandbox with a foreign /proc, where bubblewrap hangs, through capture/host/netless.py."""
+    if _foreign_proc():
+        return [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "netless.py"), "--"] + list(cmd)
     rt = tools()["runtime"]
     bwrap = os.path.join(rt, "pressure-vessel", "libexec", "steam-runtime-tools-0", "srt-bwrap") if rt else None
     if not bwrap or not os.path.exists(bwrap):

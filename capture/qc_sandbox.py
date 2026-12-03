@@ -15,7 +15,25 @@ uses) carries one, srt-bwrap (bubblewrap 0.13.1). It is not setuid, so the sandb
 user namespace. These nodes run in a container that overlays parts of /proc, and the kernel then
 refuses a fresh /proc mount, so the node's /proc is bound instead (the namespaces above keep other
 processes out of reach). `capture qc sandbox-check` proves all of it on the node it runs on.
+
+The QC fixers' sandbox (wrap_fixer; docs/QC_LOOP.md, "Fixers"): a fixer is a Claude session that runs
+its game, so it gets more than a reviewer, and still only what a fix needs:
+
+- writable: its clone of the repository (its branch, its .venv), its game's instance
+  (out/instances/<game>/<k>: game folder and Proton prefix), its job folder's own out/ (takes,
+  probes, logs it makes), its hand-off folder, its Claude config folder and home, a private /tmp;
+- read-only: the system, /sys, the GPU device nodes (the Slurm step's cgroup lets one GPU through),
+  out/host (Proton, the Steam runtime, Xvfb, the NVIDIA driver files), out/config.json,
+  out/locations, the QC round it fixes with the game's ledger and notes, the takes that round was
+  built from, the main repository's git objects (its clone borrows them), the camera-rig
+  repository, uv and its Pythons, the conda environment (ffmpeg), the claude install;
+- not there: the rest of out/ (other games, other fixers' instances, the capture pool, the QC
+  site), the main repository's working copy and refs, the rest of home (~/.ssh, ~/.aws, git
+  credentials, other projects), the Slurm socket;
+- the out/ it sees sits at out/'s real path, and the repository's out link points there, so the
+  Proton prefix's symlinks into out/host and the instance's paths resolve as outside.
 """
+import glob
 import os
 import shutil
 import sys
@@ -102,6 +120,79 @@ def wrap(cmd, env, *, round_dir, feedback_dir, sbx, s=None, extra_ro=()):
     inner = dict(keep, PATH="/opt/qc/bin:%s:/usr/bin:/bin" % os.path.dirname(exe), HOME=home, CLAUDE_CONFIG_DIR=conf, SHELL="/bin/bash",
                  LANG="C.UTF-8", TMPDIR="/tmp", UV_NO_SYNC="1", UV_FROZEN="1", UV_CACHE_DIR="/tmp/uv-cache",
                  UV_PYTHON_DOWNLOADS="never", UV_PYTHON_INSTALL_DIR=uv_py, PYTHONDONTWRITEBYTECODE="1")
+    return argv, inner
+
+
+GPU_DEVICES = ("/dev/nvidia*", "/dev/nvidia-caps", "/dev/dri")
+KEEP_ENV = ("CUDA_", "NVIDIA_", "__GL", "VK_", "DXVK_", "VKD3D_", "PROTON_", "WINE", "QC_", "CAPTURE_")
+
+
+def real_out():
+    return os.path.realpath(paths.OUT)
+
+
+def wrap_fixer(cmd, env, *, clone, job_dir, rw=(), ro=(), cache=None, s=None):
+    """bwrap argv running cmd for a QC fixer (see the module's docstring). job_dir: the fix job's
+    folder under out/qc/fix/ (its out/, handoff/, claude/ and home/ are made here); rw/ro: further
+    real paths (the game's instance; the round, ledger, notes and takes); cache: a folder kept
+    between jobs for shader caches (bound as the fixer's ~/.cache). Returns (argv, env)."""
+    bwrap = bwrap_path(s)
+    if not bwrap:
+        raise RuntimeError("no bubblewrap: neither bwrap on PATH nor %s" % os.path.join(paths.OUT, SRT_BWRAP))
+    out = real_out()
+    view, handoff, conf, home = (os.path.join(job_dir, n) for n in ("out", "handoff", "claude", "home"))
+    for d in (view, handoff, conf, home):
+        os.makedirs(d, exist_ok=True)
+    cred_target = os.path.join(conf, ".credentials.json")
+    if not os.path.exists(cred_target):
+        open(cred_target, "w").close()
+    exe = os.path.realpath(cmd[0])
+    uv = shutil.which("uv") or os.path.join(os.path.expanduser("~"), ".local", "bin", "uv")
+    uv_py = os.environ.get("UV_PYTHON_INSTALL_DIR") or os.path.join(os.path.expanduser("~"), ".local", "share", "uv", "python")
+    from .host import proton
+    conda = os.path.realpath(proton.env_dir())
+    argv = [bwrap, "--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-uts",
+            "--die-with-parent", "--new-session", "--bind", "/proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
+            "--tmpfs", "/dev/shm"]
+    for pat in GPU_DEVICES:
+        for p in sorted(glob.glob(pat)):
+            argv += ["--dev-bind", p, p]
+    for p in SYSTEM + ["/sys"]:
+        argv += _ro(p)
+    # out/ at its real path: the job's own folder, with the shared parts bound in read-only
+    argv += ["--bind", view, out]
+    for n in ("host", "config.json", "locations"):
+        argv += _ro(os.path.join(out, n))
+    for p in rw:
+        argv += ["--bind", p, p]
+    for p in ro:
+        argv += _ro(p)
+    for d in (handoff, conf, home):
+        argv += ["--bind", d, d]
+    if cache:
+        os.makedirs(cache, exist_ok=True)
+        argv += ["--bind", cache, os.path.join(home, ".cache")]
+    # the repository's out link (Proton prefixes link into out/host through it), and its git objects
+    argv += ["--symlink", out, os.path.join(REPO, "out")]
+    argv += _ro(os.path.join(REPO, ".git", "objects"))
+    argv += ["--bind", clone, clone]
+    cred = credentials()
+    if os.path.exists(cred):
+        argv += ["--bind", cred, cred_target]
+    argv += ["--ro-bind", exe, exe]
+    if os.path.exists(uv):
+        argv += ["--ro-bind", os.path.realpath(uv), "/opt/qc/bin/uv"]
+    argv += _ro(uv_py)
+    argv += _ro(conda)
+    argv += ["--chdir", clone, "--"]
+    # a program of the clone (its .venv's python) runs by its own path: resolving the link would leave the venv
+    inside = os.path.abspath(cmd[0]).startswith(os.path.abspath(clone) + os.sep)
+    argv += [os.path.abspath(cmd[0]) if inside else exe] + list(cmd[1:])
+    keep = {k: v for k, v in env.items() if k.startswith(KEEP_ENV) or k.lower() in ("http_proxy", "https_proxy", "no_proxy")}
+    inner = dict(keep, PATH="/opt/qc/bin:%s:%s:/usr/bin:/bin" % (os.path.dirname(exe), os.path.join(conda, "bin")),
+                 HOME=home, CLAUDE_CONFIG_DIR=conf, SHELL="/bin/bash", LANG="C.UTF-8", TMPDIR="/tmp",
+                 CAPTURE_OUT=out, CAPTURE_ENV=conda, UV_NO_SYNC="1", UV_FROZEN="1", UV_OFFLINE="1",
+                 UV_CACHE_DIR="/tmp/uv-cache", UV_PYTHON_DOWNLOADS="never", UV_PYTHON_INSTALL_DIR=uv_py)
     return argv, inner
 
 

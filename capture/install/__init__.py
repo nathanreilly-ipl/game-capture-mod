@@ -12,6 +12,7 @@ adapter adds its own mods and settings in adapters/<game>/install.py:
 """
 import importlib
 import os
+import shutil
 import sys
 
 from .. import config, paths
@@ -34,7 +35,18 @@ def installer(game):
 
 
 def work_dir(game):
-    return os.path.join(paths.OUT, "install", game)
+    """The install record's folder: out/install/<game>; a game instance's own (capture/host/instances.py),
+    begun as a copy of the installed game's, so an install into an instance (a QC fixer's scripts)
+    keeps the installed game's record as it is."""
+    base = os.path.join(paths.OUT, "install", game)
+    from ..host import instances
+    k = instances.current()
+    if not k:
+        return base
+    d = os.path.join(instances.root(game, k), "install")
+    if not os.path.exists(d) and os.path.isdir(base):
+        shutil.copytree(base, d)
+    return d
 
 
 def context(game, game_dir=None, options=None, mods=(), system=None, work=None, log=print):
@@ -64,7 +76,8 @@ def install(game, game_dir=None, options=None, mods=(), only=None, dry_run=False
     if dry_run:
         log("%d steps to do" % n)
         return n
-    if work is None:
+    from ..host import instances
+    if work is None and not instances.current():     # an instance's folder is not the installed game's
         config.set_game(game, game_dir=ctx.game_dir)
     ctx.record.save(game=game, game_dir=ctx.game_dir, options=ctx.options)
     log("%s" % ("%d steps applied" % n if n else "nothing to do: already installed"))
