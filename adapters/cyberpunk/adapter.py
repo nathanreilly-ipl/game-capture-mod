@@ -67,10 +67,17 @@ frame 1 (after the pre-roll, at the first camera's own view) was the odd one in 
 (first_step_ratio 2-2.5), and Cherry's moving camera stepped by 1 level into clip frames 12 and 20, where its
 pose comes within 0.5 m and 15 degrees of the metered view the steps are taken at (heading -89.75 degrees),
 so it was shot without a far jump in between. So ReSTIR GI is off in sessions (setting restir_gi), and a shot
-waits settle_far frames (420) after a time step or a far jump (far_m 0.5, far_deg 15), and every shot of a
-take with several clip frames waits that long: its cameras do not come in one order at every clip frame (the
-moving camera starts at clip frame 2), so camera 00, shot 120 frames after the nearby moving camera from clip
-frame 2 on, still differed at clip frame 1 (first_step_ratio 2.29). A sweep's neighbouring poses keep settle.
+after a far camera jump (far_m 0.5, far_deg 15) waits settle_far frames (420); a sweep's neighbouring poses keep
+settle. A replay of round 8's Cherry clip with it (probes/replay_take.py): camera 16 first_step_ratio 2.19 ->
+1.09, roughness 0.735 -> 0.632, brightness jitter 0.17 -> 0.12; camera 00 roughness 0.78 -> 0.65, its ratio
+2.05 -> 2.29 (it sits within 0.5 m of the moving camera, so from clip frame 2 on it is shot 120 frames after
+it, at clip frame 1 420 frames after camera 16). Every clip shot at 420 frames (a step counted as a jump too)
+was worse in a second replay: camera 16 stepped +2.08 into clip frame 12 and -2.04 into 20, jitter 0.34,
+camera 00 jitter 0.19 and 12 pops; not kept. Cherry's change at clip frames 12-19 (cyberpunk-014) is a real
+change of the light on the lower right of camera 16 (+5 to +13 levels there in that replay, a dip of 3-5% in
+round 8): its sign and size follow the settle, it comes exactly where the moving camera's heading crosses due
+east (-90.09 -> -89.91 degrees at 11 -> 12, -90.00 -> -90.15 at 19 -> 20), and in one held instant the moving
+camera's poses 11 and 12 read alike (47.11/47.10). Not found.
 
 Real-time clock: video ads, holograms and blinking lights run on the clock the game's own code
 reads (the real time), not on the simulation's, so a held world does not hold them: one pose
@@ -196,8 +203,7 @@ Settings (job settings "adapter"):
                     (66.7 -> 63.0), the veil the glow laid over it. Developer/FeatureToggles/ImageBasedFlares
                     (on) changed nothing beyond the renderer's noise (1.4-2.0 levels, no structure)
     restir_gi       the path tracer's ReSTIR GI during a session (False; see Settle)
-    settle_far      frames before a shot after a time step, a far camera move, or in a take with several clip
-                    frames (420; see Settle)
+    settle_far      frames before a shot after a far camera move (420; see Settle)
     far_m, far_deg  a camera move further than this is far (0.5 m, 15 degrees)
     devices_off_m   devices within this many metres are switched off while the subject is hidden
                     (60; 0 leaves them on): their screens, holograms and blinking lights run on
@@ -285,8 +291,7 @@ class CyberpunkAdapter(Adapter):
         self.last_size = None
         self.applied = None        # what settings.apply answered when the session opened
         self._pose_asked = None    # (pos, right, fwd, up, vfov) of the last pose set
-        self._jumped = True        # the camera went far (far_m, far_deg) or the world stepped since the last shot (settle_far)
-        self._clip = False         # the take has several clip frames: every shot gets settle_far
+        self._jumped = True        # the camera went far (far_m, far_deg) since the last shot (settle_far)
         self._stood = None         # where the player stood before it was parked
         self._last_scale = None    # the crop scale of the last frame finished
         self.devices = None        # what the last "devices off" answered
@@ -399,10 +404,6 @@ class CyberpunkAdapter(Adapter):
         self.settings["render_vfov"] = widest
         self._set_render_fov()
         every = [s for st in shots["steps"] for s in st["shots"] if all(k in s for k in ("pos", "right", "fwd", "up"))]
-        # a take over several clip frames gives every shot the long settle (capture): its cameras do not come in
-        # the same order at every clip frame (the moving camera starts at clip frame 2), so a shorter settle
-        # after a near camera left clip frame 1 different (cyberpunk-049)
-        self._clip = len(shots["steps"]) > 1
         n = max(1, int(self.settings.get("meter_views") or 7))
         self._meter_shots = [every[int(round(i * (len(every) - 1) / max(n - 1, 1)))] for i in range(min(n, len(every)))]
 
@@ -731,7 +732,7 @@ class CyberpunkAdapter(Adapter):
     def capture(self, path, settle):
         self._shot_since_pose = True
         settle = int(settle or self.settings["settle"])
-        far = bool(self._jumped or self._clip)
+        far = bool(self._jumped)
         if far:
             settle = max(settle, int(self.settings.get("settle_far") or 0))
         self._jumped = False
@@ -772,7 +773,6 @@ class CyberpunkAdapter(Adapter):
             # metered on. The pre-roll's own views (set without a shot after them) are left as they are.
             sh = self._meter_view
             self._pose(sh["pos"], sh["right"], sh["fwd"], sh["up"], sh["vfov_deg"])
-        self._jumped = True   # the light near the camera settles again after the world moved (settle_far)
         if self.clock_held:
             # the clock our plug-in holds drives the game's frame time: slowing it alone, with no
             # time dilation, moves the simulation and everything on that clock (screens, foliage)
