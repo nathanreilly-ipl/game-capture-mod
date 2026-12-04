@@ -492,6 +492,13 @@ the site. Rounds reviewed on Windows before (over S3) were imported with `captur
 
 ### Accepted captures on the STDM Data Hub
 
+**Withdrawn (Nathan, 2026-12-04 evening):** the game captures come off the STDM Data Hub and nothing more
+goes there; Kelvin pointed to Tim Chen's page synthetic.faux.place/sites/tim.chen/stdm_data_ue_beta_qc
+instead. The run qc-deliver is removed and the hub's publisher was asked to withdraw gc27253886 and the
+page; nothing new is uploaded until that page's route (who publishes it, from where, in which format) is
+known (asked of `tim.chen@desktop/multirig-skill` and the publisher). The converter below stays: it makes
+the multirig delivery the other ST-DM sets ship in. What follows is how the hub route worked.
+
 Accepted captures go to the STDM Data Hub's "Game captures" page (Nathan, 2026-12-04, at Kelvin's
 request; synthetic.faux.place/sites/_general/stdm_data_hub, set `ue_multirig_beta_game_captures`)
 as multirig deliveries, the format the hub's other ST-DM sets ship in (MyProjectSynthetic's
