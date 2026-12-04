@@ -27,6 +27,13 @@ track:
   inside each other (The Witcher 3's crowd spawned stacked with the player parked away, QC round 6);
   every such pair and frame is listed in overlaps.
 
+And contacts (not flagged; since 2026-12-04, QC witcher3 round 10): pairs of people (or animals) whose
+body boxes, as the adapter lists them (oriented, half widths), intersect horizontally at similar
+heights in some clip frame, with the frames, the closest centres and the deepest interpenetration in
+metres. People walking in file or brushing past each other show here before they reach an overlap;
+a picture of one body inside another can be tied to its tracks. In The Witcher 3 people pass through
+each other by the game's own steering (witcher3-039/042/047, accepted by Nathan 2026-12-04).
+
 Per track also headings_deg (from the box's forward axis, per clip frame) and facing_off_player_deg
 (0 = facing the hidden player's spot): people turning toward an empty spot show there.
 
@@ -216,6 +223,7 @@ def analyse(take, fps=None):
                 if dh < OVERLAP_M and abs(a[2] - b[2]) < 1.0:
                     overlaps.append({"frame": r["frame"], "distance_m": round(dh, 3), "tracks": [
                         name_of.get((r["frame"], tuple(round(float(v), 3) for v in x["center"])), "?") for x in (bodies[i], bodies[j])]})
+    contacts = find_contacts(rows, name_of)
     first_overlap = {}
     for o in overlaps:
         for t_ in o["tracks"]:
@@ -308,8 +316,60 @@ def analyse(take, fps=None):
     return {"take": os.path.basename(os.path.normpath(take)), "clip_frames": [first, lastf], "fps": fps,
             "player": player, "centre": centre, "reach_m": round(reach, 2) if reach else None, "tracks": len(out),
             "flag_counts": counts, "close_to_camera": close, "events": sorted(events, key=lambda e: (e["frame"], e["track"])),
-            "overlaps": overlaps,
+            "overlaps": overlaps, "contacts": contacts,
             "by_track": sorted(out, key=lambda tr: -len(tr["flags"]))}
+
+
+def box_depth(a, b):
+    """How far two bodies' boxes interpenetrate horizontally (metres; <= 0: apart), by the separating
+    axes of their oriented footprints (the boxes' first two axes and half widths)."""
+    ca, cb = np.asarray(a["center"], float)[:2], np.asarray(b["center"], float)[:2]
+    axes = []
+    for th in (a, b):
+        ax = th.get("axes") or [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]
+        hf = th.get("half") or [0.35, 0.35, 0.9]
+        axes.append([(np.asarray(ax[k][:2], float), float(hf[k])) for k in (0, 1)])
+    depth = None
+    for th_axes in axes:
+        for u, _ in th_axes:
+            n = float(np.linalg.norm(u))
+            if n < 1e-6:
+                continue
+            u = u / n
+            ra = sum(abs(float(v @ u)) / max(float(np.linalg.norm(v)), 1e-6) * h for v, h in axes[0])
+            rb = sum(abs(float(v @ u)) / max(float(np.linalg.norm(v)), 1e-6) * h for v, h in axes[1])
+            d = ra + rb - abs(float((cb - ca) @ u))
+            depth = d if depth is None else min(depth, d)
+    return depth if depth is not None else -1.0
+
+
+def find_contacts(rows, name_of):
+    """Pairs of people/animals whose body boxes intersect: per pair the frames, the closest centres
+    and the deepest interpenetration."""
+    pairs = {}
+    for r in rows:
+        bodies = [th for th in r["things"] if th.get("kind") in ("human", "animal")]
+        for i in range(len(bodies)):
+            for j in range(i + 1, len(bodies)):
+                a, b = bodies[i], bodies[j]
+                za, zb = float(a["center"][2]), float(b["center"][2])
+                ha = float((a.get("half") or [0, 0, 0.9])[2]); hb = float((b.get("half") or [0, 0, 0.9])[2])
+                if abs(za - zb) > ha + hb:
+                    continue
+                d = box_depth(a, b)
+                if d <= 0:
+                    continue
+                names = sorted(name_of.get((r["frame"], tuple(round(float(v), 3) for v in x["center"])), "?") for x in (a, b))
+                dh = float(np.linalg.norm(np.asarray(a["center"][:2], float) - np.asarray(b["center"][:2], float)))
+                p = pairs.setdefault(tuple(names), {"tracks": names, "frames": [], "closest_m": dh, "deepest_m": d})
+                p["frames"].append(r["frame"])
+                p["closest_m"] = min(p["closest_m"], dh)
+                p["deepest_m"] = max(p["deepest_m"], d)
+    out = []
+    for p in pairs.values():
+        p["closest_m"], p["deepest_m"] = round(p["closest_m"], 3), round(p["deepest_m"], 3)
+        out.append(p)
+    return sorted(out, key=lambda p: -p["deepest_m"])
 
 
 def keys_by_thing(rows):
@@ -464,6 +524,9 @@ def main(argv=None):
         for e in rep["events"]:
             print("  clip frame %2d: %-8s %s %-7s at %s m of a %s m reach (%s)" % (
                 e["frame"], e["what"], e["track"], e["kind"], e["distance_m"], e["reach_m"], e["at"]))
+        for c_ in rep.get("contacts", [])[:10]:
+            print("  contact %s: boxes intersect in clip frames %d-%d (%d), centres down to %.2f m, up to %.2f m deep" % (
+                " / ".join(c_["tracks"]), c_["frames"][0], c_["frames"][-1], len(c_["frames"]), c_["closest_m"], c_["deepest_m"]))
         for cam in (a.draw or "").split(","):
             if cam:
                 print("drew", draw_on_frames(a.take, rep, cam.strip(), out, frames=not a.sheet_only))

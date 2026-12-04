@@ -35,6 +35,8 @@ def main():
         things.append(thing(7, "human", -3.0, -3.0))                     # two standing inside each other
         things.append(thing(8, "human", -3.1, -3.0))
         things.append(thing(9, "human", 10.4, 3.5 - 0.05 * f, 30.0))     # on a walkway 30 m above the player's spot
+        things.append(thing(10, "human", 20.0, 20.0))                    # two standing shoulder to shoulder,
+        things.append(thing(11, "human", 20.55, 20.0))                   # boxes 0.05 m into each other
         rows.append({"frame": f, "instant": 100 + f / 30.0, "things": things})
     with open(os.path.join(take, "npc_tracks.jsonl"), "w") as fh:
         fh.write("\n".join(json.dumps(r) for r in rows) + "\n")
@@ -46,9 +48,9 @@ def main():
         {"name": "t%03d_near_temporal_16_000" % f, "pos": [0.6, -1.5, 0.9], "fwd": [0.0, -1.0, 0.0], "vfov_deg": 60}]}
         for f in range(1, 31)]}, open(os.path.join(take, "shots.json"), "w"))
     rep = npc_tracks.analyse(take)
-    assert rep["tracks"] == 9, rep["tracks"]      # linked by position (ids are not trusted): one track each
+    assert rep["tracks"] == 11, rep["tracks"]      # linked by position (ids are not trusted): one track each
     starts = {1: (0.05, 0.0), 2: (5.0, 5.0), 3: (-5.0, 0.0), 4: (10.05, 0.0), 5: (-10.0, 10.0), 6: (0.0, -7.6),
-              7: (-3.0, -3.0), 8: (-3.1, -3.0), 9: (10.4, 3.45)}
+              7: (-3.0, -3.0), 8: (-3.1, -3.0), 9: (10.4, 3.45), 10: (20.0, 20.0), 11: (20.55, 20.0)}
     by = {}
     for tr in rep["by_track"]:
         x, y = tr["path"][0]
@@ -62,6 +64,13 @@ def main():
     assert "lift" in by[5], by
     assert by[7] == {"overlap"} and by[8] == {"overlap"}, by
     assert len(rep["overlaps"]) == 30, len(rep["overlaps"])     # the one pair, every clip frame
+    assert by[10] == set() and by[11] == set(), by   # touching is not flagged ...
+    cont = {tuple(c["tracks"]): c for c in rep["contacts"]}
+    assert len(cont) == 2, rep["contacts"]        # ... but listed in contacts, beside the overlapping pair
+    deep = rep["contacts"][0]
+    assert len(deep["frames"]) == 30 and abs(deep["deepest_m"] - 0.5) < 1e-6 and deep["closest_m"] == 0.1, deep
+    light = rep["contacts"][1]
+    assert len(light["frames"]) == 30 and abs(light["deepest_m"] - 0.05) < 1e-3, light
     assert by[6] == set(), by                     # entering at the edge is not a pop ...
     ev = {(e["frame"], e["what"], e["at"]) for e in rep["events"]}
     assert (10, "enters", "edge") in ev and (20, "vanishes", "inside") in ev, rep["events"]   # ... but an event
@@ -72,7 +81,7 @@ def main():
     assert os.path.getsize(os.path.join(tmp, "map.png")) > 1000
     print("1 ok: npc_tracks flags a teleport, a vanishing person, a dead stop at the hidden player, a lift; "
           "a steady walker unflagged; the walker close in front of one camera, not the one looking away; one walking in at "
-          "the reach's edge listed, not flagged; two people inside each other flagged (%s)" % rep["flag_counts"])
+          "the reach's edge listed, not flagged; two people inside each other flagged, two touching listed in contacts (%s)" % rep["flag_counts"])
 
 
 if __name__ == "__main__":
