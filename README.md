@@ -1275,6 +1275,11 @@ not separate there (BACKLOG). What it took:
   clip in the other cameras. Docks clip replayed over 20 clip frames: frozen still people 19 of 24 ->
   2 of 21, the pictures otherwise unchanged (docs/VISUAL_CHECKS.md E9). The script mod must be
   installed again for it (`capture install witcher3 --only scripts`): an older one lacks the command.
+  A take holds the game's bird managers: no birds spawned or despawned during it (they spawned only
+  out of the rendered camera's view, so the turn above set them off; witcher3-041, docs/VISUAL_CHECKS.md
+  E10), and the parked player broadcasts no presence events (people stop, look and comment on them;
+  off as a precaution, witcher3-043: 1 of 18 walkers stopped within 10 m with it on, 0 of 20 off,
+  `probes/presence_probe.py`; 2026-12-04). Both need the script mod installed again.
 - **Settle.** 60 frames after a cut (13 levels of 255 two frames after a 90 degree cut, 1.55 at 12,
   flat at 1.1 from 67), 120 on the first shot; about 0.8 s at 75 frames/s.
 - **Exposure** does not re-adapt between views of the held world (under 0.5 of 255 after the

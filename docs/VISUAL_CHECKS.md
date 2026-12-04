@@ -426,6 +426,21 @@ move a bone). The camera now turns through 3 directions round the step pose duri
 the pictures otherwise unchanged (2026-12-04). RDR2, GTA V, Cyberpunk, KCD and Death Stranding not
 checked (BACKLOG).
 
+**E10. Ambient animals spawned by the camera's view.** Birds or other ambient life appear or vanish
+between clip frames where nobody could have brought them: a system that spawns them only out of the
+rendered camera's view, set off when the camera turns during time steps.
+Check: `clip_strip.py --diff` on a crop of the spot (`temporal_flicker.py`'s pops at 480x270 missed
+three pigeons); in the game, the ambient system's counts through steps (The Witcher 3:
+`adapters/witcher3/probes/replay_probe.py --lairs`).
+Games: The Witcher 3, QC round 8 (witcher3-041): the game's bird managers (CBirdsManager,
+birdsManager.ws) spawn pigeons, crows and seagulls only while out of the rendered camera's view, on
+game-time timers; the camera's turn during every step (`step_spin`, E9) set them off, three or four
+pigeons on the Novigrad Docks quay between clip frames 10 and 11. Our freeze now holds the bird
+managers to the end of a take: no bird spawned, despawned or destroyed for being out of view (replays:
+birds spawned at clip frames 2 and 15 before, counts unchanged over 15 and 30 clip frames after;
+2026-12-04). Other games: look for ambient-life systems that test visibility against the rendered
+camera.
+
 ### F. Things on screen and the frame itself
 
 **F1. The HUD and mod overlays.** Hide the HUD every frame if the game redraws it; turn mod
