@@ -90,6 +90,34 @@ water band of camera 00 from clip frame 1 to 2 3.81/3.71 -> 0.74/0.68 levels, la
 The eye adapts to what the camera sees during the steps: stepped from camera 16 after a pre-roll at
 camera 00, camera 00's brightness jumped 0.4% at clip frame 2; from one pose it drifts smoothly
 (0.15% at the first step, then about 0.05% a step, both ways the same slow trend).
+What the camera faces during a step matters too: the game animates only the people the rendered
+camera sees (the engine's own culling: in free play, the camera facing one way for 12 s at Novigrad
+Docks, 12 of 14 people standing or sitting behind it did not move a bone, 2026-12-04,
+probes/bone_probe.py). A take's cameras look in every direction, so until then everyone who stood
+still outside the step pose's view stood frozen through the whole clip in the pictures of the
+cameras that saw them, while walkers walked on (QC round 7, witcher3-040: 22 of 37 people with a path
+of 0.0 m). Measured on the people's head and hand bones (cm_bones) over 2 s of steps: from the step
+pose, 12 of 12 still people out of its view frozen (bones under 2 mm), the one in view 0.13 m; the
+camera facing one of them, that one 0.62-0.88 m; in pictures (probes/idle_probe.py) a fisherman's
+body changed 1.0-1.2 levels of 255 out of view and 6.1 in it. The game's own switches did not help:
+ForceActorLOD(true, 0), nor every person's overrideBudgetedTickDistance and overrideDisableTickDistance
+set to 1000 m (cm_animtick, read back 1000), nor fewer or longer steps (frames of 1, 4 or 32 per
+step; 4 steps of 0.5 s). So the camera turns through 3 directions round the step pose's position
+during every step, one a frame, at a vertical field of view of 90 degrees (121 horizontal, so the
+three cover all round; setting step_spin, cm_stepspin), and is put back to the step pose at its end;
+the water is laid out by the camera's position, which does not change. With it, over the same 2 s:
+0 of 14 out of view frozen, their bones 0.03-1.6 m (each person about the same from one 2 s to the
+next: 0.61, 0.62, 0.49 m; 0.52, 0.71, 0.45 m), the one followed 0.85-1.62 m turning against 0.62-0.88 m
+kept in view (a person seen a third of the frames is not slowed to a third; whether the rate is
+exactly that of a person kept in view is within the spread of idle animations, not shown closer).
+Round 7's docks clip replayed for 20 clip frames (probes/replay_probe.py --bones 40, the people's bones
+at every clip frame; probes/bone_probe.py --take): without the turn 19 of 24 still people frozen (6 of
+the 7 in a camera's view), median bone path 0.0 m; with it 2 of 21 (both 31-37 m out, near the 40 m
+reach), median 0.026 m. The pictures did not change otherwise (tools/temporal_flicker.py, without ->
+with): roughness 3.85 -> 3.82 (moving camera), 0.278 -> 0.288 (camera 00), 0.47 -> 0.235 (camera 16,
+other walkers); first_step_ratio 2.29 -> 2.31, 1.16 -> 1.19, 0.84 -> 1.11; exposure_drift 0.979 ->
+0.978, 0.9989 -> 0.9971, 0.9989 -> 0.9987; no pops. A vertical field of view of 179 degrees crashed the
+game (2026-12-04).
 
 Player. Hidden (his items and a horse he rides with him) and, for a take, parked where he stands
 as a ghost: not seen by people (SetGameplayVisibility) and without character collisions, his
@@ -169,6 +197,9 @@ Settings (job settings "adapter"):
     step_frames     frames each time step is spread over, each covering the same game time (32)
     step_from       where the camera stands through a take's time steps: "centre", the mean position of
                     all its cameras (see Time step), or None: wherever the last shot left it ("centre")
+    step_spin       [n, vertical fov]: during every time step the camera turns through n directions round
+                    the step pose's position, one a frame, so that the game animates everyone near the rig
+                    (see Time step); None: it faces as the step pose ([3, 90])
     park_offset_m   [dx, dy]: the ghost player parked this far from his spot (on the ground there) instead
                     of at it, for comparing people with the player at the rig and away (None)
 
@@ -198,7 +229,8 @@ A = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]])
 
 DEFAULTS = {"settle": 60, "first_settle": 120, "clock_settle": 120, "populate_s": 10, "render_size": [2560, 1440],
             "check_settings": True, "pose_tolerance_m": 0.005, "weather": "WT_Clear", "accumulate": 1, "accumulate_gap": 4,
-            "lock_white_point": True, "ghost": True, "step_frames": 32, "step_from": "centre"}
+            "lock_white_point": True, "ghost": True, "step_frames": 32, "step_from": "centre",
+            "step_spin": [3, 90.0]}
 
 AREAS = {"AN_NMLandNovigrad": "Velen and Novigrad", "AN_Skellige_ArdSkellig": "Skellige", "AN_Kaer_Morhen": "Kaer Morhen",
          "AN_Prologue_Village": "White Orchard", "AN_Wyzima": "Vizima", "AN_Island_of_Myst": "Isle of Mists",
@@ -260,6 +292,7 @@ class Witcher3Adapter(Adapter):
         self.game_values = None    # the capture settings as the game's file has them
         self._arrived = 0.0        # when the subject was last moved (go_to)
         self._parked_from = None   # (position, heading) the player was parked from, while parked
+        self._spin_sent = None     # the step spin last sent to the game (None: not yet, so the first step sends it)
         self.dlss5 = OptiScalerLive(paths.bin_dir(paths.game_dir()))
         self.white_point = None    # DLSS 5's white point held for the take, if any
         self._step_debt = 0.0      # game time the time steps so far fell short of what was asked
@@ -640,6 +673,7 @@ class Witcher3Adapter(Adapter):
             self._frame_s = 1.0 / max(1.0, frames.frame_rate(self.exchange, 0.5))
         if self._step_pose is not None:
             self._pose(*self._step_pose)
+        self._spin(self.settings.get("step_spin"))
         mark = self.sess.log_size()
         r = self.sess.cmd("stepe", want, int(self.settings["step_frames"]), round(self._frame_s, 5))
         done = self.sess.wait_line("t", r.seq, mark, timeout=30.0)
@@ -806,9 +840,20 @@ class Witcher3Adapter(Adapter):
         removed = int(got.get("removed", 0))
         return {"removed": removed, "skipped": [] if removed == len(ids) else list(ids)[removed:]}
 
+    def _spin(self, spin):
+        """Steps turn the camera through spin = [n, vertical fov] directions round its position, one
+        a frame (cm_stepspin; None or n <= 1: off), so that the game animates everyone near the rig
+        (see Time step). Sent when it changes."""
+        want = (int(spin[0]), float(spin[1])) if spin and int(spin[0]) > 1 else (0, 0.0)
+        if self._spin_sent != want:
+            self.sess.cmd("stepspin", want[0], 0.0, want[1])
+            self._spin_sent = want
+
     def end_frozen(self):
         """The take is over; the world stays held until the subject is shown again."""
         self._step_pose = None
+        if self.sess is not None and self._spin_sent and self._spin_sent[0]:
+            self._spin(None)
         if not self.subject_hidden and self.frozen:
             self.sess.cmd("unfreeze")
             self.frozen = False

@@ -77,7 +77,7 @@ def main():
     ap.add_argument("--dist", type=float, default=2.2)
     ap.add_argument("--phases", default="s32",
                     help="comma-separated, each --blocks blocks: s<n> = --per-block steps of 1/fps spread over n frames "
-                         "each, x<k> = steps of k/fps each (--per-block/k of them), a<n> = steps of 1/fps with the game's ForceActorLOD(true, n), v<i> = steps of 1/fps with the camera at person i's camera through them, run = the world let run freely (our pause off) for --per-block/fps real seconds")
+                         "each, x<k> = steps of k/fps each (--per-block/k of them), t<d> = steps of 1/fps with every person's animation tick distances (budgeted, disabled) set to d m, a<n> = steps of 1/fps with the game's ForceActorLOD(true, n), v<i> = steps of 1/fps with the camera at person i's camera through them, run = the world let run freely (our pause off) for --per-block/fps real seconds")
     ap.add_argument("--fps", type=float, default=30.0)
     ap.add_argument("--set", action="append", default=[], help="adapter setting key=json")
     ap.add_argument("--tag", default=time.strftime("%Y%m%d_%H%M%S"))
@@ -88,6 +88,7 @@ def main():
         settings[k] = json.loads(v)
     out = os.path.join(capture_paths.OUT, "probes", "witcher3", "idle", a.tag)
     os.makedirs(out, exist_ok=True)
+    settings.setdefault("step_spin", None)     # its phases are the steps before step_spin (2026-12-04)
     ad = adapters_registry.get("witcher3")(settings)
     ad.ensure_ready(restart=False)
     ad.open()
@@ -152,6 +153,17 @@ def main():
                 ad.sess.cmd("pause", 0)
                 time.sleep(a.per_block / a.fps)
                 ad.sess.cmd("pause", 1)
+            elif ph.startswith("t"):
+                # every person's animation tick distances overridden (cm_animtick), then steps as a take
+                if b == 1:
+                    d = float(ph[1:])
+                    r = ad.sess.cmd("animtick", float(centre[0]), float(centre[1]), float(centre[2]), a.radius, 0.0, 0.0, 0)
+                    print("animtick before:", r.text, *r.data[:4], sep="\n  ", flush=True)
+                    r = ad.sess.cmd("animtick", float(centre[0]), float(centre[1]), float(centre[2]), a.radius, d, d, 1)
+                    r = ad.sess.cmd("animtick", float(centre[0]), float(centre[1]), float(centre[2]), a.radius, 0.0, 0.0, 0)
+                    print("animtick after:", r.text, *r.data[:2], sep="\n  ", flush=True)
+                for _ in range(a.per_block):
+                    ad.advance(1.0 / a.fps)
             elif ph.startswith("a"):
                 # the game's own console command ForceActorLOD(true, n) (CPPForceActorLOD), typed raw
                 # (no answer comes back), then steps of 1/fps as a take takes them
@@ -202,12 +214,22 @@ def main():
                     per.append({"at": tag, "body": round(float(d[inside].mean()), 3), "background": round(float(d[~inside].mean()), 3)})
         d = np.abs(grey(files["held1"]) - g0)
         held = {"at": "held1", "body": round(float(d[inside].mean()), 3), "background": round(float(d[~inside].mean()), 3)}
-        rep = {"camera": sh, "person": i, "name": th.get("name"), "from_rig_m": round(dist, 1), "moved_by_end_m": round(moved, 3) if moved is not None else None,
+        # which of the probe's cameras see this person (the box's centre inside the frustum): a v<j> phase
+        # steps with camera j, so this says whom that phase showed to the game
+        seen_by = []
+        for j, (_, sj, _) in enumerate(cams):
+            v = np.asarray(th["center"], float) - np.asarray(sj["pos"], float)
+            z = float(v @ np.asarray(sj["fwd"]))
+            if z > 0.05:
+                t = math.tan(math.radians(sj["vfov_deg"] / 2))
+                if abs(float(v @ np.asarray(sj["up"]))) / z < t and abs(float(v @ np.asarray(sj["right"]))) / z < t * 16 / 9:
+                    seen_by.append(j)
+        rep = {"center": th["center"], "seen_by_cameras": seen_by, "camera": sh, "person": i, "name": th.get("name"), "from_rig_m": round(dist, 1), "moved_by_end_m": round(moved, 3) if moved is not None else None,
                "box": [x0, y0, x1, y1], "changes": per}
         rep["held"] = held
         report["people"].append(rep)
-        print("person %d (%.1f m from the rig, moved %.3f m by the end; box %s): held body %.2f bg %.2f"
-              % (i, dist, rep["moved_by_end_m"] or 0, rep["box"], held["body"], held["background"]))
+        print("person %d (%.1f m from the rig, moved %.3f m by the end; box %s; in the view of cameras %s): held body %.2f bg %.2f"
+              % (i, dist, rep["moved_by_end_m"] or 0, rep["box"], seen_by, held["body"], held["background"]))
         for ph in phases:
             q = [x for x in per if x["at"].startswith(ph["phase"] + "_")]
             print("   %-4s body %s | bg %s" % (ph["phase"], " ".join("%.2f" % x["body"] for x in q), " ".join("%.2f" % x["background"] for x in q)))

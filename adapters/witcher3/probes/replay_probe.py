@@ -7,7 +7,8 @@ provider (no camera-rig repository needed): for before/after numbers at one plac
 The place, clock, the subject hidden, prepare_take, the world held at the first shot, the adapter's
 pre-roll, then every clip frame: time steps of 1/fps and each of its shots captured in order. Writes
 out/probes/witcher3/replay/<tag>/ with raw/ and capture_log.jsonl (the take's layout), which
-tools/temporal_flicker.py, tools/qc_evidence.py and tools/clip_strip.py read.
+tools/temporal_flicker.py, tools/qc_evidence.py and tools/clip_strip.py read; with --bones also
+bones.jsonl (who of the people near the rig moved their bodies: probes/bone_probe.py --take).
 """
 import argparse
 import json
@@ -25,6 +26,9 @@ def main():
     ap.add_argument("--last-frame", type=int, default=10)
     ap.add_argument("--clock", default="12:00")
     ap.add_argument("--set", action="append", default=[], help="adapter setting key=json")
+    ap.add_argument("--bones", type=float, default=0.0,
+                    help="metres: at every clip frame, the head and hand bones of the people within this of the rig's "
+                         "centre into bones.jsonl (cm_bones; probes/bone_probe.py reads it with --take)")
     ap.add_argument("--tag", default=time.strftime("%Y%m%d_%H%M%S"))
     a = ap.parse_args()
     settings = {}
@@ -46,6 +50,9 @@ def main():
     ad.prepare_take(shots)
     log = open(os.path.join(out, "capture_log.jsonl"), "w")
     steps_log = open(os.path.join(out, "steps.jsonl"), "w")
+    bones_log = open(os.path.join(out, "bones.jsonl"), "w")
+    centre = [sum(sh["pos"][k] for st in shots["steps"] for sh in st["shots"]) /
+              sum(1 for st in shots["steps"] for sh in st["shots"]) for k in range(3)]
     try:
         ad.hide_subject(True)
         first = shots["steps"][0]["shots"][0]
@@ -59,6 +66,10 @@ def main():
                     r = ad.advance(1.0 / fps)
                     steps_log.write(json.dumps(dict(r, to_frame=st["frame"])) + "\n")
             prev = st["frame"]
+            if a.bones:
+                r = ad.sess.cmd("bones", float(centre[0]), float(centre[1]), float(centre[2]), a.bones, timeout=20)
+                bones_log.write(json.dumps({"frame": st["frame"], "people": r.data}) + "\n")
+                bones_log.flush()
             for sh in st["shots"]:
                 ad.set_camera(sh)
                 rel = "raw/%s.bmp" % sh["name"]
@@ -71,6 +82,7 @@ def main():
     finally:
         log.close()
         steps_log.close()
+        bones_log.close()
         ad.hide_subject(False)
     json.dump({"settings": settings, "shots": a.shots, "last_frame": a.last_frame, "location": a.location},
               open(os.path.join(out, "replay.json"), "w"), indent=1)

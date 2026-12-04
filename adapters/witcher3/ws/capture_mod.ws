@@ -323,6 +323,7 @@ exec function cm_pose( seq : int, x : float, y : float, z : float, pitch : float
 	cam.SetCameraWorldRotation( EulerAngles( pitch, yaw, roll ) );
 	if ( fov > 0 ) cam.SetFov( fov );
 	cam.UpdateWithoutInput( true );
+	theGame.CmPoseAsked( pitch, yaw, fov );
 	CmOk( seq );
 }
 
@@ -415,12 +416,57 @@ exec function cm_savelock( seq : int, on : int )
 }
 
 @addField(CR4Game) var cmStepEven : int;
+@addField(CR4Game) var cmPosePitch : float;
+@addField(CR4Game) var cmPoseYaw : float;
+@addField(CR4Game) var cmPoseFov : float;
+@addField(CR4Game) var cmSpinN : int;
+@addField(CR4Game) var cmSpinPitch : float;
+@addField(CR4Game) var cmSpinFov : float;
+
+// While a step runs, the camera turned to one of cmSpinN directions round the pose's position each
+// frame (k = frame index mod n, yaw + k * 360 / n): the game animates only the people the camera
+// sees (QC round 7, witcher3-040), and where the water is laid out follows the camera's position,
+// not where it faces (probes/step_view_probe.py). Restored to the pose when the step ends.
+@addMethod(CR4Game) function CmSpinFrame( k : int )
+{
+	var cam : CCustomCamera;
+	if ( cmSpinN <= 1 ) return;
+	cam = GetPhotomodeCamera();
+	cam.SetCameraWorldRotation( EulerAngles( cmSpinPitch, cmPoseYaw + 360.0 * ( k % cmSpinN ) / cmSpinN, 0 ) );
+	cam.SetFov( cmSpinFov );
+	cam.UpdateWithoutInput( true );
+}
+
+@addMethod(CR4Game) function CmPoseAsked( pitch : float, yaw : float, fov : float )
+{
+	cmPosePitch = pitch;
+	cmPoseYaw = yaw;
+	if ( fov > 0 ) cmPoseFov = fov;
+}
+
+@addMethod(CR4Game) function CmSpinSet( n : int, pitch : float, fov : float )
+{
+	cmSpinN = n;
+	cmSpinPitch = pitch;
+	cmSpinFov = fov;
+}
+
+@addMethod(CR4Game) function CmSpinEnd()
+{
+	var cam : CCustomCamera;
+	if ( cmSpinN <= 1 ) return;
+	cam = GetPhotomodeCamera();
+	cam.SetCameraWorldRotation( EulerAngles( cmPosePitch, cmPoseYaw, 0 ) );
+	cam.SetFov( cmPoseFov );
+	cam.UpdateWithoutInput( true );
+}
 @addField(CR4Game) var cmStepRan : int;
 @addField(CR4Game) var cmStepFrameReal : float;
 
 @addMethod(CR4Game) function CmStepEnd( done : float )
 {
 	cmStepActive = false;
+	CmSpinEnd();
 	if ( cmStepPaused ) Pause( "CaptureMod" );
 	RemoveTimeScale( 'CaptureModStep' );
 	if ( cmStepPhoto ) CmPhotoOn();
@@ -462,6 +508,7 @@ exec function cm_savelock( seq : int, on : int )
 	done = EngineTimeToFloat( GetEngineTime() - cmStepStart );
 	left = cmStepLength - done;
 	cmStepFrames += 1;
+	CmSpinFrame( cmStepFrames );
 	if ( cmStepEven > 0 )
 	{
 		CmStepEvenTick( done, left );
@@ -802,6 +849,71 @@ exec function cm_ents( seq : int, x : float, y : float, z : float, radius : floa
 			+ " tags=" + ents[i].GetTagsString() + " name=" + ents[i].GetName() );
 	}
 	CmOk( seq, "n=" + ents.Size() );
+}
+
+// The animation tick distances of the people within radius (the root animated component of every actor
+// but the player): write 1 sets overrideBudgetedTickDistance = budget and overrideDisableTickDistance =
+// disable (the engine ticks a person's animation fully, budgeted or not at all by distance and by
+// whether the camera sees them: QC round 7, witcher3-040); answers the values found before. A probe's.
+exec function cm_animtick( seq : int, x : float, y : float, z : float, radius : float, budget : float, disable : float, optional write : int )
+{
+	var ents : array< CGameplayEntity >;
+	var ac : CAnimatedComponent;
+	var a : CActor;
+	var i, n, nact : int;
+	if ( CmNoWorld( seq ) ) return;
+	FindGameplayEntitiesInSphere( ents, Vector( x, y, z ), radius, 1000 );
+	for ( i = 0; i < ents.Size(); i += 1 )
+	{
+		a = (CActor)ents[i];
+		if ( !a || a == thePlayer ) continue;
+		nact += 1;
+		ac = a.GetRootAnimatedComponent();
+		if ( !ac ) continue;
+		if ( n < 8 ) CmLine( "d|" + seq + "|name=" + a.GetName() + " budget=" + CmF( ac.overrideBudgetedTickDistance, 2 )
+			+ " disable=" + CmF( ac.overrideDisableTickDistance, 2 ) + " frozenOnStart=" + CmB( ac.isFrozenOnStart ) );
+		if ( write == 1 )
+		{
+			ac.overrideBudgetedTickDistance = budget;
+			ac.overrideDisableTickDistance = disable;
+		}
+		n += 1;
+	}
+	CmOk( seq, "actors=" + nact + " components=" + n );
+}
+
+// Steps turn the camera through n directions round its position, one a frame (n <= 1: off), at
+// pitch and a vertical field of view of fov (CmSpinFrame).
+exec function cm_stepspin( seq : int, n : int, pitch : float, fov : float )
+{
+	theGame.CmSpinSet( n, pitch, fov );
+	CmOk( seq, "n=" + n );
+}
+
+// Where the bodies of the people within radius are: the entity's position, its head bone and both
+// hand bones in world space, one line each (a probe's: whether an animation advanced).
+exec function cm_bones( seq : int, x : float, y : float, z : float, radius : float )
+{
+	var ents : array< CGameplayEntity >;
+	var a : CActor;
+	var i, h, l, r : int;
+	var hp, lp, rp : Vector;
+	if ( CmNoWorld( seq ) ) return;
+	FindGameplayEntitiesInSphere( ents, Vector( x, y, z ), radius, 1000 );
+	for ( i = 0; i < ents.Size(); i += 1 )
+	{
+		a = (CActor)ents[i];
+		if ( !a || a == thePlayer ) continue;
+		h = a.GetHeadBoneIndex();
+		l = a.GetBoneIndex( 'l_hand' );
+		r = a.GetBoneIndex( 'r_hand' );
+		if ( h < 0 ) continue;
+		hp = MatrixGetTranslation( a.GetBoneWorldMatrixByIndex( h ) );
+		if ( l >= 0 ) lp = MatrixGetTranslation( a.GetBoneWorldMatrixByIndex( l ) ); else lp = hp;
+		if ( r >= 0 ) rp = MatrixGetTranslation( a.GetBoneWorldMatrixByIndex( r ) ); else rp = hp;
+		CmLine( "d|" + seq + "|pos=" + CmV( a.GetWorldPosition() ) + " head=" + CmV( hp ) + " lhand=" + CmV( lp ) + " rhand=" + CmV( rp ) );
+	}
+	CmOk( seq );
 }
 
 // Deletes the moving things at the given points (x_y_z repeated; the positions cm_ents gave):
