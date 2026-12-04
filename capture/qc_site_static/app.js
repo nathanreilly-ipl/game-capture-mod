@@ -579,7 +579,8 @@ function renderCaptureReview(v) {
   const head = el("div", { class: "rv-head" },
     el("div", {}, el("strong", { text: "Pre-sorted spots" }), " ", el("span", { class: "chip " + (r.state || ""), text: r.state || "not reviewed" }),
       r.suggest ? [" ", el("span", { class: "chip s-" + r.suggest, text: "suggests " + r.suggest })] : null),
-    el("div", { class: "meta", text: r.state === "reviewed" ? `${(r.spots || []).length} spots · ${r.model || ""} · ${(r.finished_at || "").replace("T", " ")}` :
+    el("div", { class: "meta", text: r.state === "reviewed" ? [`${(r.spots || []).length} spots`, r.frames_opened != null ? `${r.frames_opened} pictures opened` : null,
+      r.passes > 1 ? `${r.passes} passes` : null, r.model, (r.finished_at || "").replace("T", " ")].filter(Boolean).join(" · ") + (r.note ? " · short: " + r.note : "") :
       r.state === "running" ? "The review is running (the tools first, then the agent)." : r.state === "queued" ? "Waiting for a reviewer." :
       r.state === "failed" ? "The review failed: " + (r.note || "") : "No review yet." }),
     (r.state === "reviewed" || r.state === "failed") ? el("button", { class: "link", text: "review again", onclick: again }) : null);

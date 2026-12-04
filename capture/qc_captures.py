@@ -58,7 +58,7 @@ ACTIONS = ("accept", "retake", "drop")
 SEVERITIES = ("minor", "moderate", "major")
 SUGGEST = ("accept", "look", "retake", "drop")
 DEFAULTS = {"capture_roots": None, "capture_model": "sonnet", "capture_timeout_min": 90, "capture_auto": True,
-            "capture_prep_timeout_min": 120, "capture_sync_s": 120, "capture_agents": 2}
+            "capture_prep_timeout_min": 120, "capture_sync_s": 120, "capture_agents": 2, "capture_max_passes": 3}
 REVIEW_STATES = ("none", "queued", "running", "reviewed", "failed")
 
 
@@ -469,13 +469,13 @@ def prompt(game, cid, s=None):
     return text
 
 
-def agent_command(game, cid, s, session_id):
+def agent_command(game, cid, s, session_id=None, resume=None):
     e = get(game, cid)
     if s.get("agent_cmd"):
         return qc.agent_command(game, 0, s)
     return ([qc._claude(s), "-p", "--model", s["capture_model"], "--output-format", "json", "--strict-mcp-config",
-             "--add-dir", e["take_dir"], "--add-dir", capture_dir(game, cid), "--session-id", session_id,
-             "--allowedTools"] + list(s["allowed_tools"]))
+             "--add-dir", e["take_dir"], "--add-dir", capture_dir(game, cid)] +
+            (["--resume", resume] if resume else ["--session-id", session_id]) + ["--allowedTools"] + list(s["allowed_tools"]))
 
 
 def validate(data):
@@ -502,6 +502,54 @@ def validate(data):
     return data
 
 
+MIN_FRAMES = 12
+CONTINUE = """Your review of the capture {capture} is not finished (pass {n} of {max}):
+{gaps}
+Look at the frames as the prompt says (tools/clip_strip.py into {work_dir}, then open the JPEG), then
+update spots.json: each spot of confidence 2 or 3 lists in `looked_at` the pictures you opened for it,
+and `coverage.frames_opened` every picture you opened. Change a spot's confidence, severity or rank, or
+drop it, where the pictures say so."""
+
+
+def gaps(data):
+    """What a review still owes: spots of confidence 2-3 judged on no picture, too few pictures opened."""
+    out = []
+    for sp in data.get("spots", []):
+        if int(sp.get("confidence") or 0) >= 2 and not sp.get("looked_at"):
+            out.append("- spot %s (%s): no picture opened for it (looked_at is empty)" % (sp.get("rank"), str(sp.get("what", ""))[:70]))
+    cov = data.get("coverage")
+    opened = cov.get("frames_opened") if isinstance(cov, dict) else None
+    if len(opened or []) < MIN_FRAMES:
+        out.append("- coverage.frames_opened lists %d pictures: at least %d (the ring cameras' and the moving camera's "
+                   "full frames, the strips around each spot)" % (len(opened or []), MIN_FRAMES))
+    return out
+
+
+def _agent(game, cid, s, text, n, session_id=None, resume=None):
+    """One pass of the capture reviewer; returns its exit code."""
+    d = review_dir(game, cid)
+    cmd = agent_command(game, cid, s, session_id, resume=resume)
+    env = dict(os.environ, QC_GAME=game, QC_CAPTURE=cid, QC_TAKE_DIR=get(game, cid)["take_dir"], QC_REVIEW_DIR=d)
+    if qc_sandbox.enabled(s, cmd_is_claude=not s.get("agent_cmd")):
+        sbx = os.path.join(capture_dir(game, cid), "sandbox")
+        cmd, env = qc_sandbox.wrap(cmd, env, round_dir=prep_dir(game, cid), feedback_dir=d, sbx=sbx, s=s,
+                                   extra_ro=[get(game, cid)["take_dir"]])
+    name = "agent_output.json" if n == 1 else "agent_output_pass%d.json" % n
+    with open(os.path.join(d, name), "wb") as out, open(os.path.join(d, "agent_stderr.log"), "ab") as err:
+        p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=out, stderr=err, cwd=qc.REPO, env=env)
+        _child["p"] = p
+        p.stdin.write(text.encode("utf-8"))
+        p.stdin.close()
+        try:
+            code = p.wait(timeout=float(s["capture_timeout_min"]) * 60)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            code = p.wait()
+        _child["p"] = None
+    _set_review(game, cid, passes=n)
+    return code
+
+
 def run_one(game, cid, **over):
     """One capture's review in this process: prepare, the agent (sandboxed where the reviewers are),
     the outcome into the ledger and an event. Exit 0 when reviewed."""
@@ -518,23 +566,18 @@ def run_one(game, cid, **over):
             f.write(text)
         sid = str(uuid.uuid4())
         _set_review(game, cid, session_id=sid, model=s["capture_model"], prepared_s=summary.get("seconds"))
-        cmd = agent_command(game, cid, s, sid)
-        env = dict(os.environ, QC_GAME=game, QC_CAPTURE=cid, QC_TAKE_DIR=get(game, cid)["take_dir"], QC_REVIEW_DIR=d)
-        if qc_sandbox.enabled(s, cmd_is_claude=not s.get("agent_cmd")):
-            sbx = os.path.join(capture_dir(game, cid), "sandbox")
-            cmd, env = qc_sandbox.wrap(cmd, env, round_dir=prep_dir(game, cid), feedback_dir=d, sbx=sbx, s=s,
-                                       extra_ro=[get(game, cid)["take_dir"]])
-        with open(os.path.join(d, "agent_output.json"), "wb") as out, open(os.path.join(d, "agent_stderr.log"), "ab") as err:
-            p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=out, stderr=err, cwd=qc.REPO, env=env)
-            _child["p"] = p
-            p.stdin.write(text.encode("utf-8"))
-            p.stdin.close()
+        code = _agent(game, cid, s, text, 1, session_id=sid)
+        n = 1
+        while not s.get("agent_cmd") and n < int(s.get("capture_max_passes") or 3):
             try:
-                code = p.wait(timeout=float(s["capture_timeout_min"]) * 60)
-            except subprocess.TimeoutExpired:
-                p.kill()
-                code = p.wait()
-            _child["p"] = None
+                g = gaps(read_json(os.path.join(d, "spots.json")))
+            except (OSError, ValueError):
+                g = ["- spots.json is missing or not valid JSON: write it as the prompt's Output says"]
+            if not g:
+                break
+            n += 1
+            code = _agent(game, cid, s, CONTINUE.format(capture=cid, n=n, max=s["capture_max_passes"], gaps="\n".join(g),
+                                                       work_dir=os.path.join(d, "work")), n, resume=sid)
         return finish(game, cid, code)
     except SystemExit:
         raise
@@ -559,8 +602,11 @@ def finish(game, cid, code):
         sp["rank"] = i + 1
     with _ledger(game) as led:
         e = led["captures"][cid]
+        cov = data.get("coverage")
         e["review"] = dict(e.get("review") or {}, state="reviewed", finished_at=_now(), summary=data["summary"],
-                           suggest=data["suggest"], spots=spots, coverage=data.get("coverage"), note=None)
+                           suggest=data["suggest"], spots=spots, note="; ".join(gaps(data)) or None,
+                           coverage=cov.get("notes") if isinstance(cov, dict) else cov,
+                           frames_opened=len(cov.get("frames_opened") or []) if isinstance(cov, dict) else None)
         e["history"].append({"kind": "reviewed", "suggest": data["suggest"], "spots": len(spots), "at": _now()})
     _event("capture_reviewed", game, cid, suggest=data["suggest"], spots=len(spots), summary=data["summary"][:500])
     print("%s: reviewed, %s, %d spots" % (cid, data["suggest"], len(spots)))

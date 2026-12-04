@@ -60,18 +60,34 @@ The game's open findings:
 
 ## How to work
 
-Aim for about 30-60 steps. Start from what is cheap and let it point you to frames:
+Aim for about 30-60 steps. Start from what is cheap and let it point you to frames, but do not stop at
+the numbers and sheets: a spot is judged on the pictures.
 
-1. Read `summary.json` above: the roughest cameras, every pop, blip and brightness step, the
-   exposure drift, the worst sweep poses, the NPC events (people appearing or vanishing inside the
-   view, overlaps, people close to a camera).
-2. Look at the preview mosaics (open a few frames of them with a script: first, middle, last, and
-   around anything flagged) and the sheets, for what no number catches: the player or a HUD in view,
-   a camera inside a wall or a person, something game-specific in view (plausibility), a scene too
-   dark or washed out, people frozen in odd poses.
-3. Open the full frames each flag points to (`evidence/` crops first, then `raw/` around the clip
-   frame: the frames before and after), and decide whether it is a real fault, how bad, and where.
-4. Follow the people who are in view in one or two cameras filmed over time (`npc/` contact sheets).
+**How to look at frames.** The raw frames are BMP files of 11 MB: do not open them directly. Make
+JPEGs with `tools/clip_strip.py` into `{{work_dir}}` and open those:
+
+- one camera's clip frames side by side, with the difference to the frame before under each (a
+  one-frame flicker lights up in two neighbouring cells, steady motion in all):
+  `uv run --project . python tools/clip_strip.py {{take_dir}} near_temporal_16 {{work_dir}}/t16_50.jpg --from 50 --count 6 --diff`
+- one full frame at full size: `... clip_strip.py {{take_dir}} near_temporal_16 {{work_dir}}/t16_f60.jpg --from 60 --count 1 --cols 1 --width 2560`
+- a crop (x, y, w, h as fractions of the frame, as temporal_flicker's pop boxes): `--crop 0.5,0.3,0.2,0.2`
+
+The least a review covers:
+
+1. `summary.json` above: the roughest cameras, every pop, blip and brightness step, the exposure
+   drift, the worst sweep poses, the NPC events (people appearing or vanishing inside the reach,
+   overlaps, people close to a camera).
+2. Full frames of four cameras spread around the ring (`near_temporal_00`, `_08`, `_16`, `_24`) at
+   the first, middle and last clip frame, and of `near_moving` at its first and last: for what no
+   number catches (the player or a HUD in view, a camera inside a wall or a person, something
+   game-specific in view, a scene too dark or washed out, people frozen in odd poses).
+3. For every flag in the summary that you report, and every spot of confidence 2 or 3: a strip
+   around its clip frames (`--diff`) of the camera it names, and the full frame where it shows.
+4. `evidence/` crops of any pops, and the contact sheets in `npc/` for the people.
+
+Each spot lists in `looked_at` the pictures you opened for it; `coverage.frames_opened` lists every
+picture you opened. A spot of confidence 2 or 3 with nothing in `looked_at`, or a review with fewer
+than 12 pictures opened, is not finished: you are sent back to it.
 
 ## What to report
 
@@ -108,10 +124,11 @@ Write `{{review_dir}}/spots.json`, and nothing else is needed:
       "what": "a man vanishes between clip frames 53 and 54, mid-street",
       "evidence": "evidence/pop_near_temporal_12_53.jpg; raw frames t053/t054 of near_temporal_12; npc_tracks event 'left inside'",
       "suspected_cause": "the population despawning in a held world",
-      "known": null
+      "known": null,
+      "looked_at": ["{{work_dir}}/t12_50.jpg", "{{work_dir}}/t12_f53.jpg"]
     }
   ],
-  "coverage": "what you looked at, briefly"
+  "coverage": {"frames_opened": ["{{work_dir}}/t00_f1.jpg", "..."], "notes": "what you looked at, briefly"}
 }
 ```
 

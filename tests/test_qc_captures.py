@@ -119,6 +119,15 @@ try:
     check("events for the master session", sorted(x["kind"] for x in evs) == ["capture_review_failed", "capture_reviewed"]
           and all(x["review"] == "capture" for x in evs), [x["kind"] for x in evs])
 
+    g = qc_captures.gaps({"spots": [{"rank": 1, "confidence": 3, "what": "x"}, {"rank": 2, "confidence": 1, "what": "y"},
+                                    {"rank": 3, "confidence": 2, "what": "z", "looked_at": ["a.jpg"]}],
+                          "coverage": {"frames_opened": ["a.jpg"] * 3}})
+    check("a review that judged a likely spot on no picture, and opened too few, is not finished",
+          len(g) == 2 and "spot 1" in g[0] and "3 pictures" in g[1], g)
+    check("enough pictures and every likely spot looked at: finished",
+          qc_captures.gaps({"spots": [{"rank": 1, "confidence": 3, "looked_at": ["a.jpg"]}],
+                            "coverage": {"frames_opened": ["f%d.jpg" % i for i in range(12)]}}) == [])
+
     # Nathan's decisions and the pool's side
     try:
         qc_captures.decide("rdr2", cid, "retake")
