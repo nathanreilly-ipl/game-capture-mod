@@ -101,6 +101,10 @@ instead of 30, Cherry's dip at 12-20 again. Not where another camera pointed: Ch
 moving camera's pose 11 or 12 (whose forward vector crosses due east where the dip starts) differs by 0.68
 levels against 0.65 after the same one (probes/order_probe.py), and the moving camera's own poses 11 and 12
 read alike in one held instant (52.4-52.6). Not the parked player (at z 0 in every shot).
+The first clip step still changes more than the later ones (Cherry's camera 00: 1.78 levels of 255 from
+clip frame 1 to 2, 1.0-1.1 after; the shading of a whole shutter and a vending machine, a walker on the
+stairs 1-2 m on), as round 7's takes had it (first_step_ratio 2.0-2.6). Taking the pre-roll's last 10 steps
+at the metered view, as every step after a shot is, did not change it (camera 00 2.01, camera 16 2.83).
 
 HUD: the UI's "Empty" game context removes all of it (minimap, quest tracker, calls, hints).
 
