@@ -320,7 +320,7 @@ def draw_on_frames(take, rep, camera, out_dir, frames=True):
     corners), the track's name and distance from the lens beside it. Returns the contact sheet's path."""
     from PIL import Image, ImageDraw, ImageFont
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from take_frames import frame_file
+    from take_frames import frame_file, _strip
     rows, _ = load(take)
     names = keys_by_thing(rows)
     with open(os.path.join(take, "shots.json"), encoding="utf-8") as f:
@@ -339,7 +339,9 @@ def draw_on_frames(take, rep, camera, out_dir, frames=True):
         os.makedirs(d, exist_ok=True)
     thumbs = []
     for st in shots["steps"]:
-        sh = next((s for s in st["shots"] if s["name"].split("_", 1)[1].rsplit("_", 1)[0] == camera), None)
+        # a shot several cameras share (the ST-DM moving camera's clip frame 1 is camera 00's) serves each
+        sh = next((s for s in st["shots"] if camera == s["name"].split("_", 1)[1].rsplit("_", 1)[0]
+                   or camera in {_strip(u["camera"]) for u in s.get("uses") or []}), None)
         if sh is None or sh["id"] not in files:
             continue
         p = frame_file(take, files[sh["id"]])
