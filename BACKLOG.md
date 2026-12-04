@@ -31,6 +31,13 @@ evidence tool (step 0's survey).
     ST-DM take is thousands of shots (GTA V Legacy's: 9,411 in 48 minutes), too many to look at all.
   - The queue then keys on (game, kind, unit) instead of the game alone, so a game's round review
     and its capture reviews can run side by side.
+- **The fixers for the Steam games** (2026-12-04). The fixers run Cyberpunk and The Witcher 3
+  (`capture qc fix config` games). RDR2 started offline (Steam's client in the instance's prefix,
+  instance 50, its own game folder) reaches the brightness calibration screen and quits by itself
+  40-80 s after its window opens, in the fixers' sandbox and outside it alike (screen grabs in
+  `out/probes/qcfix_rdr2_outside/`). Find what
+  differs (the Rockstar launcher's offline state, the profile, the instance's `Documents`), then add
+  RDR2, GTA V, KCD and Death Stranding to the fixers' games.
 - **Splitting a big round over consecutive reviewers.**
   - Now: one reviewer per game per round, so a round too big for one is built smaller.
   - Planned: `qc run --takes-per-agent N`, which gives a game's takes to reviewers one after the

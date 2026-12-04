@@ -190,7 +190,11 @@ finished longest ago and still has open findings. A game is held from its fix jo
 round is reviewed, so no two jobs work on one game and each fix starts from a master holding the
 game's earlier fixes. `capture qc fix hold <game>` keeps a game away (the master session working on it
 itself), `release` gives it back; `capture qc fix config --set games='["kcd", ...]'` limits the
-fixers to some games.
+fixers to some games. Since 2026-12-04 that list is Cyberpunk and The Witcher 3 (both started without
+Steam, both proved in the sandbox: started, driven and probed from inside). The Steam games wait: RDR2
+started offline from an instance's own game folder quits by itself 40-80 s after its window opens
+(after the brightness calibration screen), in the sandbox and outside it alike; GTA V, KCD and Death
+Stranding go through the same offline Steam client and are added once RDR2 starts there.
 
 **Where:** each slot keeps a clone, `~/projects/game-capture-mod-fix-<slot>` (`git clone --shared`:
 the main repository's objects borrowed read-only, so a fixer cannot move master; its own `.venv`);
