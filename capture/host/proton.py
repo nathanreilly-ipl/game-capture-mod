@@ -424,7 +424,22 @@ def _env(game, app_id=None, dll_overrides=None):
         env["WINEDLLOVERRIDES"] = dll_overrides + (";" + env["WINEDLLOVERRIDES"] if env.get("WINEDLLOVERRIDES") else "")
     if os.environ.get("CAPTURE_PROTON_LOG"):      # Proton's own log (large): out/host/logs/steam-<app>.log
         env.update(PROTON_LOG="1", PROTON_LOG_DIR=_logs())
+    if _foreign_proc():
+        env.update(_pv_bwrap(t))
     return env
+
+
+def _pv_bwrap(t):
+    """The Steam runtime's container where /proc is foreign (inside the QC fixers' sandbox): its
+    bubblewrap through capture/host/pv_bwrap.py, which makes the user namespace bubblewrap cannot."""
+    real = os.path.join(t["runtime"], "pressure-vessel", "libexec", "steam-runtime-tools-0", "srt-bwrap")
+    shim = os.path.join(_scratch("pv"), "bwrap.sh")
+    text = "#!/bin/sh\nexec %s %s \"$@\"\n" % (sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "pv_bwrap.py"))
+    if not os.path.exists(shim) or open(shim).read() != text:
+        with open(shim, "w") as f:
+            f.write(text)
+        os.chmod(shim, 0o755)
+    return {"PRESSURE_VESSEL_BWRAP": shim, "CAPTURE_PV_BWRAP_REAL": real}
 
 
 # --- Wine without Proton's script: a real Steam client in the prefix, 32-bit programs ------------------
