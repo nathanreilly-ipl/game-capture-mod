@@ -492,6 +492,11 @@ the site. Rounds reviewed on Windows before (over S3) were imported with `captur
 
 ### Game captures on the STDM UE Beta page
 
+**On hold (2026-12-04, about 23:00 UTC):** Kelvin's side (through the publisher, frontdesk) says game captures are
+not approved for any published page yet; the publisher withdrew gc27253886 from the Beta page too (195 -> 194
+rows) and publishes no game captures until Kelvin tells Nathan directly where they go. qc-deliver is removed;
+do not add it again (nor mail the publisher lists) until Nathan says so. Our deliveries stay in S3.
+
 **Where (Nathan, 2026-12-04 evening):** Tim Chen's STDM UE Beta page,
 synthetic.faux.place/sites/tim.chen/stdm_data_ue_beta_qc (Kelvin's word), not the STDM Data Hub: the hub's
 publisher withdrew gc27253886 and the hub's Game captures page the same evening. The Beta page has the hub's

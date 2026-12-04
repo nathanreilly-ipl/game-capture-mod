@@ -330,10 +330,10 @@ process-host add qc-site   --cwd ~/projects/game-capture-mod --run-dir ~/project
 process-host add qc-host   --cwd ~/projects/game-capture-mod --run-dir ~/projects/game-capture-mod/out/qc_site -- ./capture.sh qc host
 process-host add qc-captures --cwd ~/projects/game-capture-mod --run-dir ~/projects/game-capture-mod/out/qc_site -- ./capture.sh qc captures watch
 process-host add qc-deliver --cwd ~/projects/game-capture-mod --run-dir ~/projects/game-capture-mod/out/deliver/host -- env CLAUDE_MAIL_SESSION=<the master session's id> ./capture.sh deliver --watch
-process-host status        # all four running, on which job and node
+process-host status        # running, on which job and node (qc-deliver: on hold)
 ```
 
-`qc-deliver` (2026-12-04; since that evening for Tim's STDM UE Beta page instead of the STDM Data Hub, README) ships captures to the Beta page and mails the hub's publisher through
+`qc-deliver` (2026-12-04; ON HOLD since that night: removed, not to be added again until Nathan says where game captures go, README) ships captures to the Beta page and mails the hub's publisher through
 claude-mail; outside Claude Code claude-mail needs a session id, so the run carries the master
 session's (`claude-mail whoami`): the publisher's replies then reach the master session. A new master
 session adds the run again with its own id. Its output is `out/deliver/host/host_logs/<job>.log`.
@@ -468,7 +468,7 @@ line when a review suggests retake or drop. `capture_review_failed`: read
 `out/qc/captures/<game>/<capture>/run.log`, `prep.log` and `review/agent_stderr.log`, fix the cause,
 `capture qc captures queue <game> <capture> --redo`. `capture_decided`: a retake or a drop is the
 pool's to act on (`capture qc captures decisions`); if the pool session is not running, act on it
-with its commands and mark it `handled`. The STDM UE Beta page follows capture QC by itself: the run
+with its commands and mark it `handled`. (On hold since 2026-12-04 night, see above.) The STDM UE Beta page followed capture QC by itself: the run
 qc-deliver (`capture deliver --watch`) ships every reviewed capture not rejected outright and rewrites
 its QC tag when Nathan's verdict changes (README, "Game captures on the STDM UE Beta page"); a failed
 ship is in the capture's ledger entry (`delivery.failed`) and is tried again after an hour.
