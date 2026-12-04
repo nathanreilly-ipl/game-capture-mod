@@ -71,6 +71,22 @@ and for 30 ms alike). People: 11 of 60 moved during 30 steps (up to 1.17 m), as 
 second of play, none while held. Holding with a tiny time scale instead of the pause does not
 help: at 1e-6 engine time stands still (0.0 ms over 30 s) but cloth keeps moving (an awning 18-19
 levels between frames 1 s apart).
+Where the camera stands during a step matters: the game lays out the water around the rendered
+camera's POSITION on its tick, not on a held frame, so every camera of a clip frame sees the water
+as it was laid out for the camera that stood there while the world stepped. In takes that was the
+last shot of the clip frame before (camera 16 of the ST-DM rig), but through the pre-roll the first
+shot (camera 00), so camera 00 changed along a band of water from clip frame 1 to 2 and never again
+(QC rounds 4-6, witcher3-023: first_step_ratio 1.58-1.63). Measured at Novigrad Docks (2026-12-04,
+CoreWeave, probes/step_view_probe.py, 16 steps): camera 00's capture against the one a step before
+changed 2.67 levels of 255 in its hottest band of rows when the camera during the step had moved
+from camera 00 to camera 16 or back, 0.82 when it had not (the whole picture 1.14 against 0.81);
+camera 00 turned round in place during the step, no band (1.27 against 0.86, people); halfway to
+camera 16 (2.5 m), the band again (1.89 against 0.67). So every step of a take is taken from one
+pose (setting step_from, prepare_take): the mean position of all the take's cameras, facing as the
+first. The round-6 docks clip replayed for 10 clip frames (probes/replay_probe.py,
+tools/temporal_flicker.py): first_step_ratio 1.69 -> 1.24 (camera 00, its brightness blip at clip
+frame 1 gone) and 1.68 -> 0.98 (camera 16); the water band of camera 00 from clip frame 1 to 2 3.81
+-> 0.74 levels, later steps 0.58-0.71.
 
 Player. Hidden (his items and a horse he rides with him) and, for a take, parked where he stands
 as a ghost: not seen by people (SetGameplayVisibility) and without character collisions, his
@@ -148,6 +164,8 @@ Settings (job settings "adapter"):
                     people and has no collisions (cm_park in place; True). `submit --park-height` has
                     no effect here: the game puts a teleported player on the ground.
     step_frames     frames each time step is spread over, each covering the same game time (32)
+    step_from       where the camera stands through a take's time steps: "centre", the mean position of
+                    all its cameras (see Time step), or None: wherever the last shot left it ("centre")
     park_offset_m   [dx, dy]: the ghost player parked this far from his spot (on the ground there) instead
                     of at it, for comparing people with the player at the rig and away (None)
 
@@ -177,7 +195,7 @@ A = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]])
 
 DEFAULTS = {"settle": 60, "first_settle": 120, "clock_settle": 120, "populate_s": 10, "render_size": [2560, 1440],
             "check_settings": True, "pose_tolerance_m": 0.005, "weather": "WT_Clear", "accumulate": 1, "accumulate_gap": 4,
-            "lock_white_point": True, "ghost": True, "step_frames": 32}
+            "lock_white_point": True, "ghost": True, "step_frames": 32, "step_from": "centre"}
 
 AREAS = {"AN_NMLandNovigrad": "Velen and Novigrad", "AN_Skellige_ArdSkellig": "Skellige", "AN_Kaer_Morhen": "Kaer Morhen",
          "AN_Prologue_Village": "White Orchard", "AN_Wyzima": "Vizima", "AN_Island_of_Myst": "Isle of Mists",
@@ -243,6 +261,7 @@ class Witcher3Adapter(Adapter):
         self.white_point = None    # DLSS 5's white point held for the take, if any
         self._step_debt = 0.0      # game time the time steps so far fell short of what was asked
         self._frame_s = None       # the real time of one frame, as the last time step measured it
+        self._step_pose = None     # (pos, fwd, up, vfov) every time step of a take is taken from (prepare_take)
 
     def _dlss5_installed(self):
         return os.path.exists(os.path.join(self.dlss5.folder, "winmm.dll")) and os.path.exists(self.dlss5.ini)
@@ -557,6 +576,17 @@ class Witcher3Adapter(Adapter):
                 self.hide_subject(False)
 
     # --- frozen capture ----------------------------------------------------------------------
+    def prepare_take(self, shots):
+        """The pose the camera stands at through every time step of the take (setting step_from, see
+        Time step): the mean position of all its cameras, facing as its first, so that the water the
+        game lays out around the camera on its tick is the same for every camera and clip frame."""
+        all_shots = [s for st in shots["steps"] for s in st["shots"]]
+        self._step_pose = None
+        if self.settings.get("step_from") == "centre" and all_shots:
+            first = all_shots[0]
+            pos = np.mean([np.asarray(s["pos"], float) for s in all_shots], axis=0)
+            self._step_pose = (pos, first["fwd"], first["up"], first["vfov_deg"])
+
     def begin_frozen(self, first_shot):
         if self.sess.menu_seen > self._arrived:
             # a menu was open since the world was last let run at this spot: run it again first
@@ -605,6 +635,8 @@ class Witcher3Adapter(Adapter):
             want = float(seconds)
         if not self._frame_s:
             self._frame_s = 1.0 / max(1.0, frames.frame_rate(self.exchange, 0.5))
+        if self._step_pose is not None:
+            self._pose(*self._step_pose)
         mark = self.sess.log_size()
         r = self.sess.cmd("stepe", want, int(self.settings["step_frames"]), round(self._frame_s, 5))
         done = self.sess.wait_line("t", r.seq, mark, timeout=30.0)
@@ -773,6 +805,7 @@ class Witcher3Adapter(Adapter):
 
     def end_frozen(self):
         """The take is over; the world stays held until the subject is shown again."""
+        self._step_pose = None
         if not self.subject_hidden and self.frozen:
             self.sess.cmd("unfreeze")
             self.frozen = False
