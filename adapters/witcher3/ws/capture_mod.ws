@@ -254,6 +254,7 @@ exec function cm_freeze( seq : int )
 	CmPhotoOff();
 	if ( !theGame.IsPausedForReason( "CaptureMod" ) ) theGame.Pause( "CaptureMod" );
 	CmCamOn();
+	theGame.CmBirdsHold( true );
 	CmOk( seq );
 }
 
@@ -310,6 +311,7 @@ exec function cm_unfreeze( seq : int )
 	theGame.RemoveTimeScale( 'CaptureModStep' );
 	CmPhotoOff();
 	CmCamOff();
+	theGame.CmBirdsHold( false );
 	CmOk( seq );
 }
 
@@ -1148,4 +1150,112 @@ exec function cm_lairs( seq : int, x : float, y : float, z : float, radius : flo
 			+ " name=" + lair.GetReadableName() );
 	}
 	CmOk( seq, "n=" + n + " known=" + theGame.cmLairs.Size() + " off=" + CmB( theGame.cmLairOff ) );
+}
+
+// Every gameplay entity within radius that is not a person (a probe's: what spawns the pigeons on the
+// docks' quay, witcher3-041): position, whether it is a swarm lair (CSwarmLairEntity: the game's birds,
+// flying or on the ground) and what it is (ToString: class and template). disable 1: every swarm lair
+// in reach switched off (Disable(true): its animals go), 2: on again.
+exec function cm_near( seq : int, x : float, y : float, z : float, radius : float, optional disable : int )
+{
+	var ents : array< CGameplayEntity >;
+	var i, n, nl : int;
+	var lair : CSwarmLairEntity;
+	if ( CmNoWorld( seq ) ) return;
+	FindGameplayEntitiesInSphere( ents, Vector( x, y, z ), radius, 2000 );
+	for ( i = 0; i < ents.Size(); i += 1 )
+	{
+		if ( (CActor)ents[i] ) continue;
+		lair = (CSwarmLairEntity)ents[i];
+		if ( lair )
+		{
+			nl += 1;
+			if ( disable == 1 ) lair.Disable( true );
+			else if ( disable == 2 ) lair.Disable( false );
+		}
+		n += 1;
+		if ( n <= 300 ) CmLine( "d|" + seq + "|pos=" + CmV( ents[i].GetWorldPosition() ) + " lair=" + CmB( lair )
+			+ " flying=" + CmB( (CFlyingCrittersLairEntity)ents[i] ) + " what=" + ents[i].ToString() );
+	}
+	CmOk( seq, "n=" + n + " lairs=" + nl );
+}
+
+// The game's birds on roofs and quays (pigeons, crows, seagulls, sparrows: CBirdsManager, the game's
+// own scripts/game/gameplay/animals/birdsManager.ws) spawn at their spawn points only while the
+// manager is out of the rendered camera's view, and are despawned when the camera is out of view and
+// over spawnRange away; birds flown off are destroyed out of view 50 m from the camera. Its timers run
+// on game time, so in a take they run during the time steps, while the camera turns round (step_spin):
+// the manager drops out of view and its birds appear at once in front of the rig's other cameras (QC
+// round 8, witcher3-041: pigeons on the docks' quay between clip frames 10 and 11). While our freeze
+// holds the world (cm_freeze to cm_unfreeze, a whole take) no bird is spawned, despawned or destroyed
+// by the camera's view: those there stay and live (peck, fly off when someone walks into their area).
+@addField(CR4Game) var cmBirdsHeld : bool;
+@addField(CR4Game) var cmBirdsBlocked : int;
+
+@addMethod(CR4Game) function CmBirdsHold( on : bool )
+{
+	cmBirdsHeld = on;
+	if ( on ) cmBirdsBlocked = 0;
+}
+
+@addMethod(CR4Game) function CmBirdsBlock()
+{
+	cmBirdsBlocked += 1;
+}
+
+@wrapMethod(CBirdsManager) function SpawnBirds( optional forced : bool )
+{
+	if ( theGame.cmBirdsHeld && !forced )
+	{
+		theGame.CmBirdsBlock();
+		return;
+	}
+	wrappedMethod( forced );
+}
+
+@wrapMethod(CBirdsManager) function DespawnBirds()
+{
+	if ( theGame.cmBirdsHeld )
+	{
+		theGame.CmBirdsBlock();
+		return;
+	}
+	wrappedMethod();
+}
+
+@wrapMethod(W3Bird) function DestructionTimer( dt : float, id : int )
+{
+	if ( theGame.cmBirdsHeld ) return;
+	wrappedMethod( dt, id );
+}
+
+@addMethod(CBirdsManager) function CmBirdsText() : string
+{
+	var i, n : int;
+	for ( i = 0; i < birdSpawnpoints.Size(); i += 1 )
+	{
+		if ( birdSpawnpoints[i].bird ) n += 1;
+	}
+	return "points=" + birdSpawnpoints.Size() + " birds=" + n + " range=" + CmF( spawnRange, 1 );
+}
+
+// The bird managers within radius and their birds (a probe's, witcher3-041); hold 1/2: the hold on/off
+// by hand (cm_freeze and cm_unfreeze set it otherwise). "blocked": spawns and despawns held back since.
+exec function cm_birds( seq : int, x : float, y : float, z : float, radius : float, optional hold : int )
+{
+	var ents : array< CGameplayEntity >;
+	var i, n : int;
+	var m : CBirdsManager;
+	if ( CmNoWorld( seq ) ) return;
+	if ( hold == 1 ) theGame.CmBirdsHold( true );
+	else if ( hold == 2 ) theGame.CmBirdsHold( false );
+	FindGameplayEntitiesInSphere( ents, Vector( x, y, z ), radius, 2000 );
+	for ( i = 0; i < ents.Size(); i += 1 )
+	{
+		m = (CBirdsManager)ents[i];
+		if ( !m ) continue;
+		n += 1;
+		CmLine( "d|" + seq + "|pos=" + CmV( m.GetWorldPosition() ) + " " + m.CmBirdsText() );
+	}
+	CmOk( seq, "managers=" + n + " held=" + CmB( theGame.cmBirdsHeld ) + " blocked=" + theGame.cmBirdsBlocked );
 }

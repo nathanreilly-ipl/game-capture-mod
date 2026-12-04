@@ -33,6 +33,11 @@ def main():
                     help="metres: the bird lairs (cm_lairs) within this of the rig's centre, listed with their groups at "
                          "the start and at every clip frame into lairs.jsonl (witcher3-041)")
     ap.add_argument("--lairs-off", action="store_true", help="with --lairs: their birds despawned and kept off for the take")
+    ap.add_argument("--birds", type=float, default=0.0,
+                    help="metres: the game's bird managers (cm_birds) within this of the rig's centre and their birds, "
+                         "at the start and at every clip frame into birds.jsonl (witcher3-041)")
+    ap.add_argument("--birds-free", action="store_true",
+                    help="the birds' spawning not held during the take (as before 2026-12-04: a before/after probe)")
     ap.add_argument("--tag", default=time.strftime("%Y%m%d_%H%M%S"))
     a = ap.parse_args()
     settings = {}
@@ -65,11 +70,22 @@ def main():
             lairs_log.write(json.dumps({"frame": frame, "text": r.text, "lairs": r.data}) + "\n")
             lairs_log.flush()
             print("lairs at", frame, r.text, *r.data, sep="\n  ")
+    birds_log = open(os.path.join(out, "birds.jsonl"), "w")
+
+    def birds(frame, hold=0):
+        if a.birds:
+            r = ad.sess.cmd("birds", float(centre[0]), float(centre[1]), float(centre[2]), a.birds, hold, timeout=20)
+            birds_log.write(json.dumps({"frame": frame, "text": r.text, "managers": r.data}) + "\n")
+            birds_log.flush()
+            print("birds at", frame, r.text, *r.data, sep="\n  ")
     try:
         lairs("start", 1 if a.lairs_off else 2)
         ad.hide_subject(True)
         first = shots["steps"][0]["shots"][0]
         ad.begin_frozen(first)
+        if a.birds_free:
+            ad.sess.cmd("birds", 0.0, 0.0, 0.0, 0.0, 2)
+        birds("start")
         for _ in range(int(getattr(ad, "preroll_steps", 0))):
             ad.advance(1.0 / fps)
         prev = None
@@ -80,6 +96,7 @@ def main():
                     steps_log.write(json.dumps(dict(r, to_frame=st["frame"])) + "\n")
             prev = st["frame"]
             lairs(st["frame"])
+            birds(st["frame"])
             if a.bones:
                 r = ad.sess.cmd("bones", float(centre[0]), float(centre[1]), float(centre[2]), a.bones, timeout=20)
                 bones_log.write(json.dumps({"frame": st["frame"], "people": r.data}) + "\n")
@@ -98,6 +115,7 @@ def main():
         steps_log.close()
         bones_log.close()
         lairs_log.close()
+        birds_log.close()
         ad.hide_subject(False)
     json.dump({"settings": settings, "shots": a.shots, "last_frame": a.last_frame, "location": a.location},
               open(os.path.join(out, "replay.json"), "w"), indent=1)
