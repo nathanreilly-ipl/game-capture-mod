@@ -153,8 +153,11 @@ parts of `/proc`, so the node's `/proc` is bound rather than mounted fresh. Its 
 
 `capture qc sandbox-check` proves it on the node it runs on (writes outside `feedback/` refused,
 `~/.ssh` hidden, other processes' environment unreadable, `claude -p` answering from inside):
-all passed on slurm-rtxp6000-209-091, 2026-12-02. Run it on a new kind of node or after changing
-the sandbox.
+all passed on slurm-rtxp6000-209-091, 2026-12-02. Until 2026-12-04 its process probe read the
+environment of `getppid()`, which inside the PID namespace is 0 (the node's init, never ours); it
+now probes the checking process itself, outside the sandbox (environment unreadable, no signal: both
+held on slurm-rtxp6000-209-083, 2026-12-04). Run it on a new kind of node or after changing the
+sandbox.
 
 ## Fixers
 
@@ -205,17 +208,27 @@ Bubblewrap again (`capture/qc_sandbox.py` wrap_fixer), as for reviewers but for 
 a game:
 
 - **writable:** its clone (its branch, its `.venv`), its game's instance (game folder and Proton
-  prefix), its job's own `out/` (takes, probes, logs it makes), its hand-off folder, its Claude
-  config folder and home, a private `/tmp`;
+  prefix), its job's own `out/` (takes, probes, logs it makes, and the Steam runtime's copy that
+  pressure-vessel makes at each game start: `PRESSURE_VESSEL_VARIABLE_DIR`), its hand-off folder,
+  its Claude config folder and home, a `/tmp` of its own (node-local, one for all the job's passes);
+  the Steam runtime's empty lock file `files/.ref` (pressure-vessel opens it read-write);
 - **read-only:** the system and `/sys`; the GPU device nodes (the step's cgroup lets one GPU
-  through); `out/host` (Proton, the Steam runtime, Xvfb, the NVIDIA driver); `out/config.json`,
+  through); `out/host` (Proton, the Steam runtime, Xvfb, the NVIDIA driver; its `logs/` is the job's
+  own); `out/config.json`,
   `out/locations`; the round it fixes, the game's ledger and notes, the takes the round was built
   from; the main repository's git objects; the camera-rig repository; uv and its Pythons, the conda
   environment (ffmpeg), the claude install;
 - **not there:** the rest of `out/` (other games, other fixers' instances, the capture pool, the QC
   site), the main working copy and its refs, the rest of home (`~/.ssh`, `~/.aws`, git credentials,
-  other projects), the Slurm socket; its own user, PID, IPC and UTS namespaces, so it can signal
-  nothing outside and everything it started ends with it;
+  other projects), the Slurm socket;
+- **processes:** its own user, IPC and UTS namespaces, but not a PID namespace: the game's Steam
+  runtime container nests bubblewrap, which inside a PID namespace looks its child up in the node's
+  /proc by a pid that /proc does not know, and hangs (2026-12-04). A Landlock domain
+  (`capture/landlock.py`), entered once by the fix job so its passes and the game a pass left
+  running share it, does that part instead: no signal to a process outside, no ptrace
+  of one (so no `/proc/<pid>/environ` or `root` of one), no abstract Unix socket made outside (another
+  fixer's X server). It can list the node's processes and their command lines. What it leaves
+  running ends with its Slurm step;
 - the network is shared (the API); there are no credentials inside for S3, git pushes or a Steam
   login, and Steam games run their client offline in the instance;
 - the `out/` it sees sits at out/'s real path and the repository's `out` link points there, so the
@@ -225,7 +238,8 @@ One gap: an instance's large game files are hard links into the installed game, 
 would change the installed game too. The job's runner compares them before and after
 (`fix_touched_installed_game` if one changed). `capture qc fix check --game <g> [--start]`, in a GPU
 step, proves the sandbox on a node: what is writable and hidden, the GPU, nested namespaces (Xvfb's
-helper, the offline Steam client), the game started and driven in its instance, a Claude answer.
+helper, the offline Steam client), an outside process out of reach (signal, environment, root), the
+game started and driven in its instance, a Claude answer.
 
 ## The ledger
 

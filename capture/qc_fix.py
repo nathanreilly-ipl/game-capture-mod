@@ -442,6 +442,15 @@ def read_handoff(job):
     return h, probs
 
 
+def _enter_domain():
+    """This job's Landlock domain (capture/landlock.py), entered once: every pass's sandbox and the game
+    a pass leaves running share it, and nothing in it reaches a process outside (the QC host, another
+    slot, the capture pool). What is left running when the job ends dies with its Slurm step."""
+    from . import landlock
+    if not landlock.active():
+        landlock.restrict_self()
+
+
 def run_fix(job_id, slot, s=None):
     """A fix job, inside its Slurm step: the instance, the clone, the fixer's passes, the checks after."""
     s = s or settings()
@@ -449,6 +458,7 @@ def run_fix(job_id, slot, s=None):
     jd = job_dir(job_id)
     game = job["game"]
     log("fix job %s on slot %s (%s)" % (job_id, slot, os.environ.get("SLURM_STEP_ID", "no step")))
+    _enter_domain()
     rec = prepare_instance(game, int(s["instance"]))
     links_before = hard_links(rec["game_dir"])
     clone = ensure_clone(clone_dir(slot))
@@ -496,6 +506,7 @@ def run_fix(job_id, slot, s=None):
               "head": _git(clone, "rev-parse", "HEAD"), "uncommitted": dirty.splitlines()[:50],
               "linked_files_changed": changed, "finished": _now(), "late": bool(late)}
     write_json(os.path.join(jd, "result.json"), result)
+    qc_sandbox.cleanup(jd)
     set_job(job_id, state="finished", session_id=sid, result=result)
     log("fix job %s finished: %d commits, hand-off %s, problems %s, linked files changed %d" % (
         job_id, result["commits"], "yes" if h else "no", probs or "none", len(changed)))
@@ -894,7 +905,7 @@ res["GPU device"] = any(n.startswith("nvidia") for n in os.listdir("/dev"))
 res["nested user namespace"] = subprocess.run(["unshare", "-Ur", "true"], capture_output=True, timeout=60).returncode == 0
 sys.path.insert(0, clone)
 from capture.host import proton
-outside = int(sys.argv[6])                  # the check's own process, outside the sandbox
+outside = int(sys.argv[6])                  # the check's parent, outside the job's Landlock domain
 try:
     os.kill(outside, 0); res["no signal to a process outside"] = "FAIL: signal delivered"
 except PermissionError:
@@ -943,6 +954,7 @@ def check(game, slot=0, start=False, ask_claude=True, s=None):
     the GPU, nested namespaces (Xvfb's helper, offline Steam), optionally the game started in its instance
     and drivable, and a Claude answer from inside. Returns {name: (ok, detail)}."""
     s = s or settings()
+    _enter_domain()                         # as a fix job does; the probe's outside process is our parent
     job_id = "check-%s-%s" % (game, datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
     jd = job_dir(job_id)
     os.makedirs(os.path.join(jd, "out", "probes"), exist_ok=True)
@@ -959,7 +971,7 @@ def check(game, slot=0, start=False, ask_claude=True, s=None):
     rw, ro = _sandbox_paths(job, s)
     py = os.path.join(clone, ".venv", "bin", "python")
     argv, inner = qc_sandbox.wrap_fixer([py, probe, qc_sandbox.real_out(), clone, game, "1" if start else "0",
-                                         os.path.expanduser("~"), str(os.getpid())], env, clone=clone, job_dir=jd, rw=rw, ro=ro,
+                                         os.path.expanduser("~"), str(os.getppid())], env, clone=clone, job_dir=jd, rw=rw, ro=ro,
                                         cache=os.path.join(FIX, "cache", game))
     inner["PYTHONPATH"] = clone
     r = subprocess.run(argv, env=inner, capture_output=True, text=True, timeout=3600)
@@ -987,6 +999,7 @@ def check(game, slot=0, start=False, ask_claude=True, s=None):
         except ValueError:
             ok, detail = False, (r.stdout + r.stderr).strip()[-400:]
         out["claude -p answers from inside"] = (ok, detail)
+    qc_sandbox.cleanup(jd)
     return out
 
 

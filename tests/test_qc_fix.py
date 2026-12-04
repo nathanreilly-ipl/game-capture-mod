@@ -193,6 +193,11 @@ def main():
     assert os.path.isdir(os.path.join(jd, "out", "host", "logs"))
     assert argv[2].endswith(os.path.join("capture", "landlock.py")) and argv[3] == "--" and argv[4] == "/usr/bin/bwrap"
     assert "--unshare-pid" not in argv and "--unshare-user" in argv
+    assert ("--bind", qc_sandbox.job_tmp(jd), "/tmp") in pairs           # one /tmp for all the job's passes
+    assert env["PRESSURE_VESSEL_VARIABLE_DIR"] == os.path.join(real, "host", qc_sandbox.PV_VAR)
+    tmp = qc_sandbox.job_tmp(jd)
+    qc_sandbox.cleanup(jd)
+    assert not os.path.exists(tmp) and not os.path.exists(os.path.join(jd, "out", "host", qc_sandbox.PV_VAR))
     assert ("--symlink", real, os.path.join(qc_sandbox.REPO, "out")) in pairs
     assert ("--bind", clone, clone) in pairs
     assert not any(t == qc_sandbox.REPO for t in argv), "the main working copy is bound"

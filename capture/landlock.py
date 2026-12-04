@@ -2,7 +2,8 @@
 outside the domain, nor connect to an abstract Unix socket made outside it, and (Landlock's own rule for
 every domain) cannot ptrace one, which also closes /proc/<pid>/{environ,root,cwd,fd,mem} of processes
 outside. Files are not restricted here (bubblewrap does that). The QC fixers' sandbox
-(capture/qc_sandbox.py wrap_fixer) runs bubblewrap through it in place of a PID namespace of its own:
+(capture/qc_sandbox.py wrap_fixer) runs in one, in place of a PID namespace of its own (a fix job enters
+it once, so that every pass of its fixer shares one domain with the game a pass left running):
 on the CoreWeave nodes bubblewrap cannot run nested inside one (the node's /proc, bound in, does not
 know the namespace's pids; the Steam runtime's container needs that nesting). Needs Landlock ABI 6
 (Linux 6.12) for the scopes; the nodes have ABI 8 (2026-12-04).
@@ -20,6 +21,7 @@ CREATE_RULESET_VERSION = 1
 SCOPE_ABSTRACT_UNIX_SOCKET, SCOPE_SIGNAL = 0x1, 0x2
 PR_SET_NO_NEW_PRIVS = 38
 MIN_ABI = 6
+MARK = "CAPTURE_LANDLOCKED"         # set by restrict_self, inherited by what this process starts
 
 
 def _libc():
@@ -52,6 +54,12 @@ def restrict_self():
             raise OSError(ctypes.get_errno(), "landlock_restrict_self")
     finally:
         os.close(fd)
+    os.environ[MARK] = "1"
+
+
+def active():
+    """Whether this process was put in such a domain by restrict_self (its mark in the environment)."""
+    return os.environ.get(MARK) == "1"
 
 
 def main(argv):

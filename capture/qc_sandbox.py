@@ -45,7 +45,7 @@ import os
 import shutil
 import sys
 
-from . import paths
+from . import landlock, paths
 
 SRT_BWRAP = os.path.join("host", "runtime", "SteamLinuxRuntime_4", "pressure-vessel", "libexec",
                          "steam-runtime-tools-0", "srt-bwrap")
@@ -134,8 +134,25 @@ GPU_DEVICES = ("/dev/nvidia*", "/dev/nvidia-caps", "/dev/dri")
 KEEP_ENV = ("CUDA_", "NVIDIA_", "__GL", "VK_", "DXVK_", "VKD3D_", "PROTON_", "WINE", "QC_", "CAPTURE_")
 
 
+PV_VAR = "pv-var"
+
+
 def real_out():
     return os.path.realpath(paths.OUT)
+
+
+def job_tmp(job_dir):
+    """The fix job's /tmp: node-local, one for all its passes (the X server's and wineserver's sockets
+    of a game a pass left running are found by the next), removed by cleanup()."""
+    d = "/tmp/qcfix-%d-%s" % (os.getuid(), os.path.basename(os.path.normpath(job_dir)))
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    return d
+
+
+def cleanup(job_dir):
+    """What a fix job's sandbox leaves that nobody needs after it: its /tmp, the Steam runtime's copy."""
+    for d in (job_tmp(job_dir), os.path.join(job_dir, "out", "host", PV_VAR)):
+        shutil.rmtree(d, ignore_errors=True)
 
 
 def wrap_fixer(cmd, env, *, clone, job_dir, rw=(), ro=(), cache=None, s=None):
@@ -146,7 +163,6 @@ def wrap_fixer(cmd, env, *, clone, job_dir, rw=(), ro=(), cache=None, s=None):
     bwrap = bwrap_path(s)
     if not bwrap:
         raise RuntimeError("no bubblewrap: neither bwrap on PATH nor %s" % os.path.join(paths.OUT, SRT_BWRAP))
-    from . import landlock
     if landlock.abi() < landlock.MIN_ABI:
         raise RuntimeError("Landlock ABI %d here: the fixers' sandbox needs %d (signal scoping)" % (landlock.abi(), landlock.MIN_ABI))
     out = real_out()
@@ -162,11 +178,13 @@ def wrap_fixer(cmd, env, *, clone, job_dir, rw=(), ro=(), cache=None, s=None):
     from .host import proton
     conda = os.path.realpath(proton.env_dir())
     # no PID namespace of its own: bubblewrap nested in one cannot work with the node's /proc (the
-    # game's Steam runtime container nests it); capture/landlock.py keeps other processes out of reach
-    argv = [os.path.realpath(sys.executable), "-I", os.path.join(REPO, "capture", "landlock.py"), "--",
-            bwrap, "--unshare-user", "--unshare-ipc", "--unshare-uts",
-            "--die-with-parent", "--new-session", "--bind", "/proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
-            "--tmpfs", "/dev/shm"]
+    # game's Steam runtime container nests it); a Landlock domain (capture/landlock.py) keeps other
+    # processes out of reach: the fix job's own (run_fix enters it once for all passes), else one here
+    tmp = job_tmp(job_dir)
+    argv = [] if landlock.active() else [os.path.realpath(sys.executable), "-I", os.path.join(REPO, "capture", "landlock.py"), "--"]
+    argv += [bwrap, "--unshare-user", "--unshare-ipc", "--unshare-uts",
+             "--die-with-parent", "--new-session", "--bind", "/proc", "/proc", "--dev", "/dev", "--bind", tmp, "/tmp",
+             "--tmpfs", "/dev/shm"]
     for pat in GPU_DEVICES:
         for p in sorted(glob.glob(pat)):
             argv += ["--dev-bind", p, p]
@@ -183,6 +201,13 @@ def wrap_fixer(cmd, env, *, clone, job_dir, rw=(), ro=(), cache=None, s=None):
             argv += _ro(os.path.join(host, n))
     for n in ("config.json", "locations"):
         argv += _ro(os.path.join(out, n))
+    # the Steam runtime's container (pressure-vessel) locks its runtime's files/.ref read-write, and
+    # copies the runtime at each start into its variable folder: the lock file writable (empty; the
+    # only shared file a fixer can write besides its instance's links), the folder the job's own
+    for ref in sorted(glob.glob(os.path.join(host, "runtime", "*", "*", "files", ".ref"))):
+        argv += ["--bind", ref, ref]
+    pv_var = os.path.join(view, "host", PV_VAR)
+    os.makedirs(pv_var, exist_ok=True)
     for p in rw:
         argv += ["--bind", p, p]
     for p in ro:
@@ -211,7 +236,8 @@ def wrap_fixer(cmd, env, *, clone, job_dir, rw=(), ro=(), cache=None, s=None):
     keep = {k: v for k, v in env.items() if k.startswith(KEEP_ENV) or k.lower() in ("http_proxy", "https_proxy", "no_proxy")}
     inner = dict(keep, PATH="/opt/qc/bin:%s:%s:/usr/bin:/bin" % (os.path.dirname(exe), os.path.join(conda, "bin")),
                  HOME=home, CLAUDE_CONFIG_DIR=conf, SHELL="/bin/bash", LANG="C.UTF-8", TMPDIR="/tmp",
-                 CAPTURE_OUT=out, CAPTURE_ENV=conda, UV_NO_SYNC="1", UV_FROZEN="1", UV_OFFLINE="1",
+                 CAPTURE_OUT=out, CAPTURE_ENV=conda, PRESSURE_VESSEL_VARIABLE_DIR=os.path.join(out, "host", PV_VAR),
+                 UV_NO_SYNC="1", UV_FROZEN="1", UV_OFFLINE="1",
                  UV_CACHE_DIR="/tmp/uv-cache", UV_PYTHON_DOWNLOADS="never", UV_PYTHON_INSTALL_DIR=uv_py)
     return argv, inner
 
