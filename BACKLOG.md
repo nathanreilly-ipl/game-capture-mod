@@ -24,9 +24,18 @@ evidence tool (step 0's survey).
   (`capture qc fix config` games). RDR2 started offline (Steam's client in the instance's prefix,
   instance 50, its own game folder) reaches the brightness calibration screen and quits by itself
   40-80 s after its window opens, in the fixers' sandbox and outside it alike (screen grabs in
-  `out/probes/qcfix_rdr2_outside/`). Find what
-  differs (the Rockstar launcher's offline state, the profile, the instance's `Documents`), then add
-  RDR2, GTA V, KCD and Death Stranding to the fixers' games.
+  `out/probes/qcfix_rdr2_outside/`). Cause (the pool session, 2026-12-04): Rockstar's cached
+  entitlement block is bound to the node it was fetched on. The pool's offline instances quit the
+  same way after moving to 209-083 and ran again once instance 0 had started online there
+  (GetEntitlementBlock 200) and the base prefix was synced into them. Changed by that online start:
+  `ProgramData/Rockstar Games/Launcher/{settings_machine,titles}.dat`,
+  `AppData/Local/Rockstar Games/Launcher/{settings_user,launcher_online_config}.dat`,
+  `Documents/Rockstar Games/{Social Club,Launcher,Red Dead Redemption 2}/Profiles/*/*.dat`. The base
+  prefix is shared and every instance copies what changed there, so an online refresh for one node
+  breaks the instances on another. For the fixers: one online start in instance 50's own prefix on
+  the QC host's node (Steam online only while no other online client runs; tell the pool session
+  first), again whenever the QC host job moves to a new node. Then add RDR2, GTA V, KCD and Death
+  Stranding to the fixers' games.
 - **Splitting a big round over consecutive reviewers.**
   - Now: one reviewer per game per round, so a round too big for one is built smaller.
   - Planned: `qc run --takes-per-agent N`, which gives a game's takes to reviewers one after the
