@@ -181,7 +181,8 @@ CPUs below 64 only). A game goes round this loop, one job at a time (Nathan, 202
    merging by hand) or denies (`capture qc fix deny <job> --note "..."`: the job goes back first in
    line, on its branch, its Claude session resumed with the note).
 3. **Round job.** No agent: in the slot's clone at the merge commit, the fixed round's takes again
-   (the hand-off's `round_plan`: which to retake, which to reuse, settings), then `tools/qc_round.py`
+   (the hand-off's `round_plan`: which to retake, which to send again unchanged, settings, and `extra`:
+   takes the fixer captured itself with the fix, found in the job's `out/`), then `tools/qc_round.py`
    builds round N+1; the host pushes its tag and queues it for the reviewers (`fix_round_queued`).
    A take that fails is taken once more before the round job gives up (`fix_round_failed`);
    `capture qc fix round <game>` runs it again in the same job's queue, keeping the takes already

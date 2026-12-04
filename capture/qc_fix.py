@@ -694,6 +694,26 @@ def deny(job_id, note):
 
 
 # --- the round job ----------------------------------------------------------------------------
+def extra_takes(job_id, plan):
+    """round_plan "extra": take folders the fixer captured itself with the fix (new sweeps, a new place), sent in
+    the next round beside the retakes. The fixer names them as it sees them: under out/'s real path (its sandbox
+    binds the job's out/ there) or relative to out/; they are found in the job's out/ first, then in out/."""
+    out, found = qc_sandbox.real_out(), []
+    for p in plan.get("extra") or []:
+        rel = os.path.relpath(p, out) if os.path.isabs(p) else p
+        if rel.startswith(".."):
+            log("round_plan extra %s: not under out/, left out" % p)
+            continue
+        for base in (os.path.join(job_dir(job_id), "out"), out):
+            d = os.path.realpath(os.path.join(base, rel))
+            if os.path.isfile(os.path.join(d, "take.json")) and os.path.isdir(os.path.join(d, "package")):
+                found.append(d)
+                break
+        else:
+            log("round_plan extra %s: no finished take there, left out" % p)
+    return found
+
+
 def run_round(job_id, slot, s=None):
     """Retakes of the fixed round's takes from merged master, then tools/qc_round.py for the next round
     (not queued: the host queues it). Runs in the slot's clone at the merge commit, unsandboxed (our own
@@ -770,7 +790,12 @@ def run_round(job_id, slot, s=None):
         set_job(job_id, round_job=dict(load_state()["jobs"][job_id]["round_job"], failed=failed, takes=takes, finished=_now()))
         log("round job %s: %d of %d takes failed" % (job_id, len(submitted) - len(takes), len(submitted)))
         return 2
-    args = [_uv(), "run", "--quiet", "--project", clone, "python", "tools/qc_round.py", game, str(nxt), "--takes"] + takes
+    extra = extra_takes(job_id, plan)
+    if extra:
+        log("round job %s: %d takes of the fixer's own added (round_plan extra)" % (job_id, len(extra)))
+    # qc_round builds the round from --takes only; --reuse marks which of them were sent before
+    args = [_uv(), "run", "--quiet", "--project", clone, "python", "tools/qc_round.py", game, str(nxt),
+            "--takes"] + takes + reuse + extra
     if reuse:
         args += ["--reuse"] + reuse
     args += ["--changes", h.get("changes_since_last_round") or h.get("summary") or "fixes of %s" % qc.round_name(rnd),

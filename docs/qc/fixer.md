@@ -93,7 +93,7 @@ Write `{{handoff}}` (the folder exists; put images or logs you refer to beside i
     {"id": "<finding id>", "status": "fixed | open | not_a_fault",
      "note": "what you found and did", "numbers": "before -> after, tool, place"}
   ],
-  "round_plan": {"retake": "all", "reuse": [], "settings": {}},
+  "round_plan": {"retake": "all", "reuse": [], "settings": {}, "extra": []},
   "changes_since_last_round": "one paragraph for the next round's manifest: what changed and why",
   "tools_new": "tools added or changed for reviewers, or empty",
   "notes": {"<location id>": ["known problem spots a reviewer should know, replacing that location's list"]},
@@ -105,5 +105,8 @@ Write `{{handoff}}` (the folder exists; put images or logs you refer to beside i
 
 Every open finding ({{open}}) needs one triage line. `round_plan`: which of the round's takes the
 round job takes again (`"all"`, or a list of take folder names from the manifest), which it sends again
-unchanged (`reuse`, e.g. sweeps your fix cannot have changed), and settings changed for the retakes
-(`{"*": {...}}` for all, or per take name). The master session reads only this file and your commits.
+unchanged (`reuse`, e.g. sweeps your fix cannot have changed), settings changed for the retakes
+(`{"*": {...}}` for all, or per take name), and `extra`: take folders you captured yourself with the
+fix (a new sweep, a place the round does not hold) to send in the next round beside the retakes, as
+paths under out/ (`"extra": ["takes/<location>/<rig>/<take>"]`), so that the reviewers see what your
+measurements rest on. The master session reads only this file and your commits.
