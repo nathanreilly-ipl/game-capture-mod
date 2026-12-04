@@ -1264,6 +1264,13 @@ not separate there (BACKLOG). What it took:
   clip frame 1 to 2 only. Novigrad Docks, a replay of round 6's clip (`probes/replay_probe.py`): the
   band's step 3.81 -> 0.74 levels of 255 (later steps 0.58-0.71), first_step_ratio 1.69 -> 1.24
   (camera 00) and 1.68 -> 0.98 (camera 16); `probes/step_view_probe.py` finds the effect.
+  During every step the camera turns round in place through 3 directions, one a frame, at a vertical
+  field of view of 90 degrees (setting `step_spin` [3, 90], script command `cm_stepspin`;
+  2026-12-04, QC fixer, witcher3-040): the game animates only the people the rendered camera sees,
+  so with the camera facing one way people standing or sitting behind it stood frozen through the
+  clip in the other cameras. Docks clip replayed over 20 clip frames: frozen still people 19 of 24 ->
+  2 of 21, the pictures otherwise unchanged (docs/VISUAL_CHECKS.md E9). The script mod must be
+  installed again for it (`capture install witcher3 --only scripts`): an older one lacks the command.
 - **Settle.** 60 frames after a cut (13 levels of 255 two frames after a 90 degree cut, 1.55 at 12,
   flat at 1.1 from 67), 120 on the first shot; about 0.8 s at 75 frames/s.
 - **Exposure** does not re-adapt between views of the held world (under 0.5 of 255 after the

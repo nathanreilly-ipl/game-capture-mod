@@ -642,6 +642,17 @@ def after_fix(job_id, s, log=log):
     return "submitted"
 
 
+# what `capture install <game>` deploys from the repository (the script layer's scripts, The Witcher 3's script
+# mod, Death Stranding's plug-in sources, visual presets) or its plan (the install steps, the lockfile, the game
+# settings they write): a merged change there reaches the shared install only by an install
+INSTALLED_DIRS = ("/lua/", "/ws/", "/plugin/", "/visual/")
+INSTALLED_FILES = ("install.py", "install_enhanced.py", "mods.lock.json", "settings.py", "settings_menu.py", "raytracing.py")
+
+
+def installed_changes(files):
+    return [f for f in files if any(d in "/" + f for d in INSTALLED_DIRS) or os.path.basename(f) in INSTALLED_FILES]
+
+
 def merged(job_id, sha, auto, note=""):
     job = load_state()["jobs"][job_id]
     game, rnd = job["game"], int(job["round"])
@@ -649,9 +660,9 @@ def merged(job_id, sha, auto, note=""):
     apply_handoff(job, h or {}, sha)
     set_job(job_id, merged=sha, merged_at=_now(), merged_by="gate" if auto else "master", merge_note=note)
     set_game(game, stage="merged", job=job_id, fixed_round=rnd, merged=sha)
-    files = job.get("files") or changed_files(job["branch"])
-    if any("/lua/" in f or f.endswith(("install.py", "mods.lock.json")) for f in files):
-        event("install_changed", game, rnd, job=job_id, files=[f for f in files if "/lua/" in f or f.endswith(("install.py", "mods.lock.json"))],
+    files = installed_changes(job.get("files") or changed_files(job["branch"]))
+    if files:
+        event("install_changed", game, rnd, job=job_id, files=files,
               note="merged scripts or install steps reach the shared install only by `capture install %s` "
                    "(ask the capture pool first)" % game)
     event("fix_merged", game, rnd, job=job_id, commit=sha[:9], auto=auto, summary=(h or {}).get("summary", ""))

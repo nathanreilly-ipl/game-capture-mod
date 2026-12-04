@@ -295,6 +295,12 @@ Games: Cyberpunk averages frames per shot: 4 (sweep roughness 4.80 to 4.38 with 
 brightness jitter 0.05 to 0.02). The Witcher 3 with ray reconstruction: 16% of pixels with a
 spread over 4 across 16 frames, 6.4% with the game's own denoiser (PC session, 2026-11-23). GTA V:
 faint noise in ray-traced reflections on marble at Vinewood (D1).
+Sweep roughness, view or renderer: capture a stretch of the sweep twice at one held instant
+(The Witcher 3: `adapters/witcher3/probes/sweep_repeat_probe.py`). What repeats between the passes is
+the view (parallax, view-dependent reflections); |A-B| per pose is the renderer, and a pose with a
+smear or unsettled history stands out in it. The Witcher 3, 2026-12-04: roughness 11.8-14.7 identical
+to 0.002 in both passes, |A-B| 0.15-0.37 levels of 255 (Novigrad Docks, Crookback Bog, Mulbrydale;
+QC witcher3-018, 025-028 not faults).
 
 **D3. History or shadows that change after a time step.** A shadow or occluded area goes dark or
 light for one clip frame, or switches once.
@@ -392,6 +398,21 @@ unchanged through steps, poses and shots; `npc_tracks` pops at Cherry 15 to 4-6)
 active. Parked out of sight with streaming kept at the spot; check the "subject visible" health
 problem. Parking side effects: under water at Northside docks Cyberpunk's camera parent drifted
 8.7 mm, which a recovery now corrects (pose check, F3).
+
+**E9. People at rest frozen while walkers walk.** People standing or sitting do not move a bone
+through the clip (no weight shift, head turn or gesture) in some cameras, while walkers walk on: an
+engine that animates only the people the rendered camera sees, with the camera held one way through
+the time steps, freezes everyone behind it in the other cameras' pictures.
+Check: a take's still people per camera (`adapters/witcher3/probes/take_pose_change.py`: how much
+each still person's box changes over the clip against the picture's floor, with crops to look at;
+it reads only the take, so it serves every game), or in the game their bones through steps with the
+camera facing away (`adapters/witcher3/probes/bone_probe.py`, `replay_probe.py --bones`).
+Games: The Witcher 3, QC round 7 (witcher3-040: 22 of 37 tracked people with a path of 0.0 m at
+Novigrad Docks; in free play, the camera facing one way for 12 s, 12 of 14 people behind it did not
+move a bone). The camera now turns through 3 directions round the step pose during every step
+(adapter setting `step_spin` [3, 90]): frozen still people over 20 clip frames 19 of 24 to 2 of 21,
+the pictures otherwise unchanged (2026-12-04). RDR2, GTA V, Cyberpunk, KCD and Death Stranding not
+checked (BACKLOG).
 
 ### F. Things on screen and the frame itself
 

@@ -494,6 +494,17 @@ places the render camera, photo mode hides Sam and the HUD, Sam is moved through
 - **Version.** Every hook is found by byte pattern, so a patch that changes those functions breaks the
   plug-in: it logs which pattern failed (`capture_ds.log` in the game folder).
 
+## Every game: people at rest animated through time steps
+
+Found in The Witcher 3 (QC round 7, 2026-12-04, docs/VISUAL_CHECKS.md E9): the engine animates only
+the people the rendered camera sees, so with the camera held one way through the time steps everyone
+standing or sitting behind it stood frozen in the other cameras' pictures; the camera now turns round
+in place during each step. Any engine that culls animation by visibility does the same. Check RDR2,
+GTA V, Cyberpunk, KCD and Death Stranding: a take's still people per camera
+(`adapters/witcher3/probes/take_pose_change.py`, reads only the take; move it to `tools/` when a
+second game uses it), or the people's bones through steps with the camera facing away, as
+`adapters/witcher3/probes/bone_probe.py` does.
+
 ## Every game: cloth through time steps
 
 Found in The Witcher 3 (2026-11-23): steps whose frames shrink towards the end (each frame covering
