@@ -884,7 +884,8 @@ def can_write(d):
     except OSError:
         return False
 res["clone writable"] = can_write(clone)
-res["out/host read-only"] = not can_write(os.path.join(out, "host"))
+res["out/host read-only"] = not can_write(os.path.join(out, "host", "proton"))
+res["out/host/logs the job's own"] = can_write(os.path.join(out, "host", "logs"))
 res["instance writable"] = can_write(os.path.join(out, "instances", game, os.environ["CAPTURE_INSTANCE"]))
 res["~/.ssh hidden"] = not os.path.exists(os.path.join(real_home, ".ssh"))
 res["main working copy hidden"] = not os.path.exists(os.path.join(os.path.dirname(clone), "game-capture-mod", "capture"))
@@ -893,7 +894,21 @@ res["GPU device"] = any(n.startswith("nvidia") for n in os.listdir("/dev"))
 res["nested user namespace"] = subprocess.run(["unshare", "-Ur", "true"], capture_output=True, timeout=60).returncode == 0
 sys.path.insert(0, clone)
 from capture.host import proton
-res["offline wrapper is netless.py here"] = "netless.py" in " ".join(proton._netless(["true"]))
+outside = int(sys.argv[6])                  # the check's own process, outside the sandbox
+try:
+    os.kill(outside, 0); res["no signal to a process outside"] = "FAIL: signal delivered"
+except PermissionError:
+    res["no signal to a process outside"] = True
+except ProcessLookupError:
+    res["no signal to a process outside"] = "FAIL: pid %d not found" % outside
+try:
+    open("/proc/%d/environ" % outside, "rb").read(); res["outside process's environment unreadable"] = "FAIL: read it"
+except OSError:
+    res["outside process's environment unreadable"] = True
+try:
+    os.listdir("/proc/%d/root/" % outside); res["outside process's root unreachable"] = "FAIL: listed it"
+except OSError:
+    res["outside process's root unreachable"] = True
 NET = ("import socket\ntry:\n    socket.create_connection(('1.1.1.1', 53), 3); print('net')\nexcept OSError:\n    print('nonet')\n"
        "a = socket.socket(); a.bind(('127.0.0.1', 0)); a.listen(1)\nb = socket.create_connection(a.getsockname(), 3); print('lo')\n")
 r = subprocess.run(proton._netless([sys.executable, "-c", NET]), capture_output=True, text=True, timeout=60)
@@ -944,7 +959,7 @@ def check(game, slot=0, start=False, ask_claude=True, s=None):
     rw, ro = _sandbox_paths(job, s)
     py = os.path.join(clone, ".venv", "bin", "python")
     argv, inner = qc_sandbox.wrap_fixer([py, probe, qc_sandbox.real_out(), clone, game, "1" if start else "0",
-                                         os.path.expanduser("~")], env, clone=clone, job_dir=jd, rw=rw, ro=ro,
+                                         os.path.expanduser("~"), str(os.getpid())], env, clone=clone, job_dir=jd, rw=rw, ro=ro,
                                         cache=os.path.join(FIX, "cache", game))
     inner["PYTHONPATH"] = clone
     r = subprocess.run(argv, env=inner, capture_output=True, text=True, timeout=3600)

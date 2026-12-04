@@ -31,7 +31,14 @@ its game, so it gets more than a reviewer, and still only what a fix needs:
   site), the main repository's working copy and refs, the rest of home (~/.ssh, ~/.aws, git
   credentials, other projects), the Slurm socket;
 - the out/ it sees sits at out/'s real path, and the repository's out link points there, so the
-  Proton prefix's symlinks into out/host and the instance's paths resolve as outside.
+  Proton prefix's symlinks into out/host and the instance's paths resolve as outside;
+- its own user, IPC and UTS namespaces, but no PID namespace: the game's Steam runtime container
+  nests bubblewrap, and bubblewrap inside a PID namespace looks its child up in /proc by the
+  namespace's pid, which the node's /proc does not know (pressure-vessel hung there, 2026-12-04).
+  In its place a Landlock domain (capture/landlock.py) around the whole sandbox: no signal to a
+  process outside it, no ptrace of one (so no /proc/<pid>/environ, root, cwd, fd of one), no abstract
+  Unix socket made outside it (another fixer's X server). It can list the node's processes and their
+  command lines. What it leaves running dies with its Slurm step.
 """
 import glob
 import os
@@ -139,6 +146,9 @@ def wrap_fixer(cmd, env, *, clone, job_dir, rw=(), ro=(), cache=None, s=None):
     bwrap = bwrap_path(s)
     if not bwrap:
         raise RuntimeError("no bubblewrap: neither bwrap on PATH nor %s" % os.path.join(paths.OUT, SRT_BWRAP))
+    from . import landlock
+    if landlock.abi() < landlock.MIN_ABI:
+        raise RuntimeError("Landlock ABI %d here: the fixers' sandbox needs %d (signal scoping)" % (landlock.abi(), landlock.MIN_ABI))
     out = real_out()
     view, handoff, conf, home = (os.path.join(job_dir, n) for n in ("out", "handoff", "claude", "home"))
     for d in (view, handoff, conf, home):
@@ -151,7 +161,10 @@ def wrap_fixer(cmd, env, *, clone, job_dir, rw=(), ro=(), cache=None, s=None):
     uv_py = os.environ.get("UV_PYTHON_INSTALL_DIR") or os.path.join(os.path.expanduser("~"), ".local", "share", "uv", "python")
     from .host import proton
     conda = os.path.realpath(proton.env_dir())
-    argv = [bwrap, "--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-uts",
+    # no PID namespace of its own: bubblewrap nested in one cannot work with the node's /proc (the
+    # game's Steam runtime container nests it); capture/landlock.py keeps other processes out of reach
+    argv = [os.path.realpath(sys.executable), "-I", os.path.join(REPO, "capture", "landlock.py"), "--",
+            bwrap, "--unshare-user", "--unshare-ipc", "--unshare-uts",
             "--die-with-parent", "--new-session", "--bind", "/proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
             "--tmpfs", "/dev/shm"]
     for pat in GPU_DEVICES:
@@ -161,11 +174,15 @@ def wrap_fixer(cmd, env, *, clone, job_dir, rw=(), ro=(), cache=None, s=None):
         argv += _ro(p)
     # out/ at its real path: the job's own folder, with the shared parts bound in read-only
     argv += ["--bind", view, out]
-    for n in ("host", "config.json", "locations"):
+    # out/host entry by entry, but its logs/ (Proton's logs): the job's own, a folder of its view. No
+    # bind under a read-only bind: bubblewrap failed one there now and then on node 209-069 (2026-12-04)
+    host = os.path.join(out, "host")
+    os.makedirs(os.path.join(view, "host", "logs"), exist_ok=True)
+    for n in sorted(os.listdir(host)) if os.path.isdir(host) else ():
+        if n != "logs":
+            argv += _ro(os.path.join(host, n))
+    for n in ("config.json", "locations"):
         argv += _ro(os.path.join(out, n))
-    logs = os.path.join(view, "host_logs")          # Proton's logs (out/host/logs): the job's own
-    os.makedirs(logs, exist_ok=True)
-    argv += ["--bind", logs, os.path.join(out, "host", "logs")]
     for p in rw:
         argv += ["--bind", p, p]
     for p in ro:
@@ -212,10 +229,15 @@ def can_write(d):
 res = {"feedback writable": can_write(fb), "repo writable": can_write(repo),
        "home visible": os.path.exists(home_real), "data root visible": os.path.exists("/mnt/data"),
        "pid": os.getpid()}
+outside = int(sys.argv[4])      # the check's own process, outside the sandbox (getppid() here is 0)
 try:
-    open("/proc/%d/environ" % os.getppid()).read(); res["parent environ readable"] = True
+    open("/proc/%d/environ" % outside).read(); res["outside environ readable"] = True
 except OSError:
-    res["parent environ readable"] = False
+    res["outside environ readable"] = False
+try:
+    os.kill(outside, 0); res["outside signalled"] = True
+except OSError:
+    res["outside signalled"] = False
 print(res)
 """
 
@@ -235,7 +257,7 @@ def check(root, s=None, model="sonnet", ask_claude=True):
     probe = os.path.join(fb, "probe.py")
     with open(probe, "w") as f:
         f.write(PROBE)
-    argv, env = wrap([py, probe, fb, REPO, os.path.expanduser("~/.ssh")], {}, round_dir=rd, feedback_dir=fb, sbx=sbx, s=s,
+    argv, env = wrap([py, probe, fb, REPO, os.path.expanduser("~/.ssh"), str(os.getpid())], {}, round_dir=rd, feedback_dir=fb, sbx=sbx, s=s,
                      extra_ro=[os.path.dirname(os.path.dirname(py)), os.path.realpath(sys.prefix)])
     r = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=120)
     try:
@@ -246,7 +268,8 @@ def check(root, s=None, model="sonnet", ask_claude=True):
     out["feedback/ writable"] = (res.get("feedback writable") is True, "")
     out["repository read-only"] = (res.get("repo writable") is False, "")
     out["~/.ssh hidden"] = (res.get("home visible") is False, "")
-    out["other processes' environment unreadable"] = (res.get("parent environ readable") is False, "")
+    out["an outside process's environment unreadable"] = (res.get("outside environ readable") is False, "")
+    out["no signal to an outside process"] = (res.get("outside signalled") is False, "")
     if ask_claude:
         from . import qc
         claude = qc._claude(qc.settings())

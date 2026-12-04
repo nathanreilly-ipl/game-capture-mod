@@ -12,8 +12,9 @@ origin standing in for the main repository and GitHub.
 4. The hand-off check: a missing triage line and an unknown id are problems; no commits at all is
    "nothing" (triage applied, no round job).
 5. A host restart: a fix job left running resumes first; a round job left running runs again.
-6. The fixers' sandbox command line: the job's own out/ at out/'s real path, the shared parts read-only,
-   the repository's out link, the clone writable, the main working copy absent.
+6. The fixers' sandbox command line: the job's own out/ at out/'s real path, the shared parts read-only
+   (out/host entry by entry, its logs/ the job's own), the repository's out link, the clone writable, the
+   main working copy absent; bubblewrap inside capture/landlock.py, no PID namespace.
 """
 import json
 import os
@@ -180,18 +181,24 @@ def main():
     clone = qc_fix.ensure_clone(qc_fix.clone_dir(7))
     jd = qc_fix.job_dir(jf)
     real = qc_sandbox.real_out()
-    os.makedirs(os.path.join(real, "host"), exist_ok=True)
+    os.makedirs(os.path.join(real, "host", "proton"), exist_ok=True)
+    os.makedirs(os.path.join(real, "host", "logs"), exist_ok=True)
     argv, env = qc_sandbox.wrap_fixer(["/bin/true"], {"CAPTURE_INSTANCE": "50", "HOME": "/x", "AWS_SECRET": "s"},
                                       clone=clone, job_dir=jd, rw=[os.path.join(real, "instances", "gameF", "50")],
                                       ro=[qc.ledger_path("gameF")], s={"bwrap": "/usr/bin/bwrap"})
     pairs = [(argv[i], argv[i + 1], argv[i + 2]) for i in range(len(argv) - 2) if argv[i].startswith("--")]
     assert ("--bind", os.path.join(jd, "out"), real) in pairs
-    assert ("--ro-bind", os.path.join(real, "host"), os.path.join(real, "host")) in pairs
+    assert ("--ro-bind", os.path.join(real, "host", "proton"), os.path.join(real, "host", "proton")) in pairs
+    assert not any(t == os.path.join(real, "host", "logs") for t in argv), "out/host/logs is bound"
+    assert os.path.isdir(os.path.join(jd, "out", "host", "logs"))
+    assert argv[2].endswith(os.path.join("capture", "landlock.py")) and argv[3] == "--" and argv[4] == "/usr/bin/bwrap"
+    assert "--unshare-pid" not in argv and "--unshare-user" in argv
     assert ("--symlink", real, os.path.join(qc_sandbox.REPO, "out")) in pairs
     assert ("--bind", clone, clone) in pairs
     assert not any(t == qc_sandbox.REPO for t in argv), "the main working copy is bound"
     assert env["CAPTURE_OUT"] == real and env["CAPTURE_INSTANCE"] == "50" and "AWS_SECRET" not in env
-    print("6 ok: sandbox binds the job's out/ at out/'s real path, shared parts read-only, the clone, not the main copy")
+    print("6 ok: sandbox binds the job's out/ at out/'s real path, out/host read-only but its logs, the clone, not the main "
+          "copy; Landlock around bubblewrap, no PID namespace")
 
 
 if __name__ == "__main__":

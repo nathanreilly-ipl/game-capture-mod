@@ -28,7 +28,6 @@ import re
 import shutil
 import signal
 import subprocess
-import sys
 import tempfile
 import time
 
@@ -424,22 +423,7 @@ def _env(game, app_id=None, dll_overrides=None):
         env["WINEDLLOVERRIDES"] = dll_overrides + (";" + env["WINEDLLOVERRIDES"] if env.get("WINEDLLOVERRIDES") else "")
     if os.environ.get("CAPTURE_PROTON_LOG"):      # Proton's own log (large): out/host/logs/steam-<app>.log
         env.update(PROTON_LOG="1", PROTON_LOG_DIR=_logs())
-    if _foreign_proc():
-        env.update(_pv_bwrap(t))
     return env
-
-
-def _pv_bwrap(t):
-    """The Steam runtime's container where /proc is foreign (inside the QC fixers' sandbox): its
-    bubblewrap through capture/host/pv_bwrap.py, which makes the user namespace bubblewrap cannot."""
-    real = os.path.join(t["runtime"], "pressure-vessel", "libexec", "steam-runtime-tools-0", "srt-bwrap")
-    shim = os.path.join(_scratch("pv"), "bwrap.sh")
-    text = "#!/bin/sh\nexec %s %s \"$@\"\n" % (sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "pv_bwrap.py"))
-    if not os.path.exists(shim) or open(shim).read() != text:
-        with open(shim, "w") as f:
-            f.write(text)
-        os.chmod(shim, 0o755)
-    return {"PRESSURE_VESSEL_BWRAP": shim, "CAPTURE_PV_BWRAP_REAL": real}
 
 
 # --- Wine without Proton's script: a real Steam client in the prefix, 32-bit programs ------------------
@@ -518,20 +502,8 @@ def steam_offline(game):
         return False
 
 
-def _foreign_proc():
-    """Whether this process sees a /proc of another PID namespace than its own (inside the QC fixers'
-    sandbox: a PID namespace of its own, the node's /proc bound in)."""
-    try:
-        return int(os.readlink("/proc/self")) != os.getpid()
-    except (OSError, ValueError):
-        return False
-
-
 def _netless(cmd):
-    """cmd with no network (its own network namespace), through the Steam runtime's bubblewrap; inside
-    a sandbox with a foreign /proc, where bubblewrap hangs, through capture/host/netless.py."""
-    if _foreign_proc():
-        return [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "netless.py"), "--"] + list(cmd)
+    """cmd with no network (its own network namespace), through the Steam runtime's bubblewrap."""
     rt = tools()["runtime"]
     bwrap = os.path.join(rt, "pressure-vessel", "libexec", "steam-runtime-tools-0", "srt-bwrap") if rt else None
     if not bwrap or not os.path.exists(bwrap):
