@@ -518,8 +518,9 @@ The hub's viewer reads none of these (the publisher, 2026-12-04: the row has onl
 the status shows as the set a row is in: accepted in `ue_multirig_beta_game_captures` ("Game
 captures"), no verdict yet in `ue_multirig_beta_game_captures_pending` ("Game captures (QC
 pending)"); a dropped or retaken capture's row is withdrawn. A row changes only when the publisher
-publishes it again, so qc-deliver mails it the changes as one list at most hourly. First row published
-2026-12-04: gc27253886, composite 848f3e5398 (rows show usable ✗: the viewer derives it from the
+publishes it again, so qc-deliver mails it the changes as one list at most hourly. First row on the Beta
+page 2026-12-04 22:10 UTC: gc27253886, composite 848f3e5398, page total 194 -> 195, check_page passed (on the hub
+earlier the same day, withdrawn; rows show usable ✗: the viewer derives it from the
 motion-control gates a game capture has none of).
 
 ```bash
