@@ -490,18 +490,20 @@ process-host add qc-review --cwd ~/projects/game-capture-mod --run-dir ~/project
 `tests/test_qc.py` runs the loop and its ledger with a stand-in reviewer; `tests/test_qc_site.py`
 the site. Rounds reviewed on Windows before (over S3) were imported with `capture qc import`.
 
-### Accepted captures on the STDM Data Hub
+### Game captures on the STDM UE Beta page
 
-**Withdrawn (Nathan, 2026-12-04 evening):** the game captures come off the STDM Data Hub and nothing more
-goes there; Kelvin pointed to Tim Chen's page synthetic.faux.place/sites/tim.chen/stdm_data_ue_beta_qc
-instead. The run qc-deliver is removed and the hub's publisher was asked to withdraw gc27253886 and the
-page; nothing new is uploaded until that page's route (who publishes it, from where, in which format) is
-known (asked of `tim.chen@desktop/multirig-skill` and the publisher). The converter below stays: it makes
-the multirig delivery the other ST-DM sets ship in. What follows is how the hub route worked.
+**Where (Nathan, 2026-12-04 evening):** Tim Chen's STDM UE Beta page,
+synthetic.faux.place/sites/tim.chen/stdm_data_ue_beta_qc (Kelvin's word), not the STDM Data Hub: the hub's
+publisher withdrew gc27253886 and the hub's Game captures page the same evening. The Beta page has the hub's
+format and the same publisher by role (`kelvin.cai@cw-eu/frontdesk`, publish_composites.py): its media sit in
+S3 under `multirig_ue_beta_websitepreview/assets/<set>/`, its small files (index, manifest, rows) on the
+portal's disk, which is not ours to read or write, so rows come only through the publisher. Bucket survey,
+2026-12-04: about 32 sets and 21,000 composites there, no set of in-game captures (game3dgs, game3dgs_2k and
+kcd2_tianyisong are UE renders of game scenes); Tim's inZOI game captures are under `game-capture/inzoi/`, not
+on the page. Everything below holds with "the hub" read as this page (`capture/deliver.py` PAGE).
 
-Accepted captures go to the STDM Data Hub's "Game captures" page (Nathan, 2026-12-04, at Kelvin's
-request; synthetic.faux.place/sites/_general/stdm_data_hub, set `ue_multirig_beta_game_captures`)
-as multirig deliveries, the format the hub's other ST-DM sets ship in (MyProjectSynthetic's
+Captures go to the page in set `ue_multirig_beta_game_captures` ("Game captures"; first for the STDM
+Data Hub, Nathan, 2026-12-04, at Kelvin's request) as multirig deliveries, the format the hub's other ST-DM sets ship in (MyProjectSynthetic's
 multirig-ship skill, section 1): `capture/deliver.py` writes multirig's plan from the take's rig and
 runs that repository's own `layout_multirig.py` and `ship_multirig.py` (read from its git objects at a
 pinned commit) on the take's package. The hub's publisher (`kelvin.cai@cw-eu/frontdesk` on claude-mail)

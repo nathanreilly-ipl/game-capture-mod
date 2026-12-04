@@ -1,6 +1,7 @@
-"""Deliver an accepted game capture to the STDM Data Hub ("Game captures" page) as a multirig delivery, with
-MyProjectSynthetic's own layout and ship code (Nathan, 2026-12-04: a separate Game captures section on the hub,
-accepted captures copied into s3://data-synthetic-eu, a converter written for them).
+"""Deliver game captures to the STDM UE Beta page (PAGE: synthetic.faux.place/sites/tim.chen/stdm_data_ue_beta_qc,
+sets "Game captures" and "Game captures (QC pending)") as multirig deliveries, with MyProjectSynthetic's own
+layout and ship code (Nathan, 2026-12-04: game captures copied into s3://data-synthetic-eu, a converter written
+for them; first for the STDM Data Hub, withdrawn from there the same evening for this page, at Kelvin's word).
 
     capture deliver --watch                         for good (process-host run qc-deliver): every capture the
                                                     capture review did not reject outright is shipped, and its QC
@@ -22,9 +23,10 @@ no verdict yet in ue_multirig_beta_game_captures_pending); a dropped or retaken 
 
 The contract (MyProjectSynthetic .claude/skills/multirig-ship, section 1): per capture, under
 <prefix>/<batch>/<hash>/, <hash>.tar (one uncompressed tar of delivery/, every member a regular file),
-<hash>.combo.json, preview_*.mp4, <hash>.depthprev.tar. The hub's publisher (kelvin.cai@cw-eu/frontdesk, on
-the EU cluster) publishes from there into the hub page _general/stdm_data_hub/game_captures as set
-ue_multirig_beta_game_captures; it publishes from S3 only.
+<hash>.combo.json, preview_*.mp4, <hash>.depthprev.tar. The Beta page's publisher (kelvin.cai@cw-eu/frontdesk, on
+the EU cluster, by role) publishes from there with publish_composites.py: the page's small files sit on the
+portal's disk (not ours to read or write), its media in S3 under multirig_ue_beta_websitepreview/assets/<set>/.
+(The page is said to be "hub" below and in the queue's file name: the route was first built for the STDM Data Hub.)
 
 What is ours and what is theirs. Ours: a production-shaped multirig_plan.json, written from the take's camrig/v1
 rig (rigs/multirig.py emits multirig's own groups, slots and per-camera records in each camera's meta): group
@@ -71,6 +73,7 @@ OWNER = os.environ.get("CAPTURE_DELIVER_OWNER") or os.environ.get("USER") or "ca
 PREFIX = "s3://%s/multirig_ue_beta/%s" % (BUCKET, OWNER)          # the hub's beta deliveries, per owner
 TEST_PREFIX = "s3://%s/_test/%s/game_captures" % (BUCKET, OWNER)   # multirig-ship rule 4: tests under _test/ only
 SET = "ue_multirig_beta_game_captures"
+PAGE = os.environ.get("CAPTURE_HUB_PAGE") or "tim.chen/stdm_data_ue_beta_qc"   # the portal page the sets are on
 ENDPOINT = "https://cwobject.com"
 STORAGE_CLASS = "STANDARD_IA"
 ROOT = os.path.join(paths.OUT, "deliver")
@@ -496,8 +499,8 @@ def notify(log=print, force=False):
         _save_queue(q)
         return False
     row = lambda h, it: "  %s  %s  %s  %s" % (h, it["status"], it["game"], it["location"])
-    lines = ["Game captures for the STDM Data Hub, sent by capture_mod's qc-deliver. Prefix %s/%s/ (each <hash>/: tar, "
-             "combo.json, previews, qc.json). Sets: %s." % (PREFIX, BATCH, "; ".join("%s = %s (\"%s\")" % (
+    lines = ["Game captures for the page sites/%s, sent by capture_mod's qc-deliver. Prefix %s/%s/ (each <hash>/: "
+             "tar, combo.json, previews, qc.json). Sets: %s." % (PAGE, PREFIX, BATCH, "; ".join("%s = %s (\"%s\")" % (
                  st, s, LABELS[s]) for st, s in sorted(SETS.items()))), ""]
     for st, rows in sorted(m["publish"].items()):
         lines += ["publish into %s (new, or its combo json rewritten): %d" % (st, len(rows))] + [row(h, it) for h, it in rows] + [""]
@@ -532,7 +535,7 @@ def watch(interval=120):
     """For good (process-host run qc-deliver): sync every interval seconds."""
     def log(msg):
         print("%s %s" % (time.strftime("%H:%M:%S"), msg), flush=True)
-    log("deliver watch: every %d s, %s/%s" % (interval, PREFIX, BATCH))
+    log("deliver watch: every %d s, %s/%s, page %s" % (interval, PREFIX, BATCH, PAGE))
     while True:
         try:
             sync(log=log)
@@ -543,7 +546,7 @@ def watch(interval=120):
 
 # --- CLI ---------------------------------------------------------------------------------------------------
 def add_parser(sub):
-    s = sub.add_parser("deliver", help="captures to the STDM Data Hub's Game captures page (multirig deliveries)")
+    s = sub.add_parser("deliver", help="captures to the STDM UE Beta page's Game captures sets (multirig deliveries)")
     s.add_argument("game", nargs="?")
     s.add_argument("capture", nargs="?", help="a capture id (capture qc captures list)")
     s.add_argument("--take", help="a take dir instead of a capture id (with --test)")
