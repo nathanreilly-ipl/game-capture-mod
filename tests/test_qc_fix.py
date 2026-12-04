@@ -175,7 +175,9 @@ def main():
     assert st["gameA"]["stage"] == "merged" and st["gameF"]["stage"] == "denied", st
     c = qc_fix.candidates(s)
     assert ("round", "gameA", ja) in c and ("fix", "gameF", jf) in c
-    print("5 ok: after a host restart the round job runs again and the interrupted fix resumes first")
+    cmd = qc_fix.step_command(dict(s, jobid="123"), 2, "fix", jf)
+    assert cmd[:2] == ["srun", "--jobid=123"] and cmd[cmd.index("-n") + 1] == "1" and "--gres=gpu:1" in cmd, cmd
+    print("5 ok: after a host restart the round job runs again and the interrupted fix resumes first; a step is one task")
 
     # 6
     clone = qc_fix.ensure_clone(qc_fix.clone_dir(7))

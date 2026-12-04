@@ -792,7 +792,10 @@ def step_command(s, slot, kind, job_id):
              "--slot", str(slot), "--kind", kind]
     if not jobid:
         return inner
-    return (["srun", "--jobid=%s" % jobid, "--exact", "--gres=gpu:1", "-c", str(s["cpus"]), "--hint=nomultithread",
+    # one task, said outright: the QC host's runs have no SLURM_* (process-host drops them), and srun then
+    # chose two tasks, two copies of the job on one slot (2026-12-04)
+    return (["srun", "--jobid=%s" % jobid, "--exact", "-N", "1", "-n", "1", "--gres=gpu:1", "-c", str(s["cpus"]),
+             "--hint=nomultithread",
              "--mem=%s" % s["mem"], "-J", "qcfix-%d" % int(slot), "--kill-on-bad-exit=1"] + list(s.get("srun_extra") or []) + inner)
 
 
