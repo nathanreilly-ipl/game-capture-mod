@@ -754,9 +754,29 @@ def after_round(job_id, code):
 
 
 # --- the slots ---------------------------------------------------------------------------------
+def host_job():
+    """The Slurm job this process runs in: SLURM_JOB_ID, else (process-host drops SLURM_* from its runs)
+    the process-host job serving on this node (its host.json), else our job here named process-host."""
+    if os.environ.get("SLURM_JOB_ID"):
+        return os.environ["SLURM_JOB_ID"]
+    import socket
+    node = socket.gethostname()
+    p = os.path.join(os.environ.get("PROCESS_HOST_DIR") or os.path.expanduser("~/.local/state/process-host"), "host.json")
+    try:
+        h = read_json(p)
+        if h.get("node") == node and h.get("job"):
+            return str(h["job"])
+    except (OSError, ValueError):
+        pass
+    r = subprocess.run(["squeue", "-h", "-u", os.environ.get("USER", ""), "-w", node, "-n", "process-host", "-o", "%i"],
+                       capture_output=True, text=True)
+    ids = r.stdout.split()
+    return ids[0] if len(ids) == 1 else None
+
+
 def step_command(s, slot, kind, job_id):
     """The Slurm step a slot runs a job in: one GPU, real cores (Wine uses CPUs below 64 only)."""
-    jobid = s.get("jobid") or os.environ.get("SLURM_JOB_ID")
+    jobid = s.get("jobid") or host_job()
     inner = [_uv(), "run", "--quiet", "--project", REPO, "python", "-m", "capture", "qc", "fix", "run", job_id,
              "--slot", str(slot), "--kind", kind]
     if not jobid:
