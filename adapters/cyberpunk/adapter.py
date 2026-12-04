@@ -854,7 +854,17 @@ class CyberpunkAdapter(Adapter):
             v = lambda s: [float(x) for x in s.split()]  # noqa: E731
             out.append({"id": n, "kind": kind, "owned": owned == "1", "center": v(c), "axes": [v(r), v(f), v(u)],
                         "half": v(half), "approx": "stock size"})
-        return out
+        # the targeting system's search lists the people seated in vehicles too (drivers at 10-12 m/s at the
+        # Cherry Blossom Market, 2026-12-04); the vehicle's box covers them, so they are left out
+        cars = [o for o in out if o["kind"] == "vehicle"]
+
+        def seated(o):
+            for car in cars:
+                d = np.asarray(o["center"]) - np.asarray(car["center"])
+                if all(abs(float(np.dot(d, ax))) <= h for ax, h in zip(car["axes"], car["half"])):
+                    return True
+            return False
+        return [o for o in out if o["kind"] != "human" or not seated(o)]
 
     def remove_obstacles(self, ids):
         if not ids:
