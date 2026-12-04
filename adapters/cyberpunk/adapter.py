@@ -79,6 +79,27 @@ ran 50 times too fast (Kabuki and Badlands takes, BACKLOG). A step now keeps the
 slows the clock alone (session command step), so both move by the step; the clock never goes below
 clock_scale, and the last microseconds are taken by the dilation.
 
+People and vehicles near the rig (obstacles): the game's query (GetEntitiesAroundObject) returns at most
+128 entities, props and devices included, and which 128 changes with a time step or a new camera pose. At
+the Cherry Blossom Market 128 things are within 40 m of the player, 85 of them people; for the take's 40 m
+around the rig it listed 28 people after the hold, 42 right after a step, 31 a moment after the next pose
+(probes/listing_probe.py, 2026-12-04), so 14 people seemed to appear at clip frame 2 of every take there
+(QC cyberpunk-037). The session remembers what every listing and every step's end finds while the world is
+held and lists it as long as it stays in the world (cam_session.lua, obstacles): 34-35 after the first step,
+none lost on later poses and shots.
+
+Mid-clip changes, what they are not (QC round 7, 2026-12-04, probes/replay_take.py: a take's own shots
+again): Badlands' bush and grass shadows changing once per clip (cyberpunk-003/046: clip frames 26, 28, 19
+in rounds 3, 6, 7) and Cherry's floor light dipping at clip frames 12-19 (cyberpunk-014: the same clip
+frames in rounds 6 and 7 and two replays, every camera, 0.5-1.2 levels of 255, local, not the exposure).
+Not things waiting on the real-time clock: 30 s of it running, world held, after the pre-roll's views left
+both (Badlands at clip frame 26, Cherry at 12-20) and made Cherry's camera 16 flicker more (brightness
+jitter 0.27, 0.08 before). Not the devices switched off fading: 300 running frames after switching them off
+instead of 30, Cherry's dip at 12-20 again. Not where another camera pointed: Cherry's camera 16 after the
+moving camera's pose 11 or 12 (whose forward vector crosses due east where the dip starts) differs by 0.68
+levels against 0.65 after the same one (probes/order_probe.py), and the moving camera's own poses 11 and 12
+read alike in one held instant (52.4-52.6). Not the parked player (at z 0 in every shot).
+
 HUD: the UI's "Empty" game context removes all of it (minimap, quest tracker, calls, hints).
 
 Saving is locked by the loader mod whenever a save is loaded, so nothing the adapter does (moving
@@ -143,6 +164,14 @@ Settings (job settings "adapter"):
                     0.54/0.44 to 0.46/0.30, brightness jitter 0.05 to 0.02, 12% more frames per shot
     engine_options  engine options set while a session runs, {"Category/Path Key": value} (the names
                     GameOptions.Dump lists), given back when it ends (none)
+    bloom           the engine's bloom (Developer/FeatureToggles/Bloom) during a session (False). It is a
+                    screen-space glow of bright pixels, so a light's halo depends on where it sits in the
+                    frame: QC round 6-7 (cyberpunk-039) found a blown-out starburst on a car's headlight in
+                    two poses of a Kabuki sweep and not in the others of the same instant. Off, at the Cherry
+                    Blossom Market (2026-12-04, probes/options_probe.py, two sweep poses in one held instant):
+                    the halos around signs and lights go and the whole frame is 3.7 levels of 255 darker
+                    (66.7 -> 63.0), the veil the glow laid over it. Developer/FeatureToggles/ImageBasedFlares
+                    (on) changed nothing beyond the renderer's noise (1.4-2.0 levels, no structure)
     devices_off_m   devices within this many metres are switched off while the subject is hidden
                     (60; 0 leaves them on): their screens, holograms and blinking lights run on
                     real time and would differ from shot to shot
@@ -183,7 +212,8 @@ DEFAULTS = {"settle": 120, "first_settle": 240, "clock_settle": 240, "park_depth
             "step_dilation": 0.1, "check_settings": True, "pose_tolerance_m": 0.005,
             "render_size": [2560, 1440], "output_size": [2560, 1440], "render_vfov": 76.0,
             "weather": "24h_weather_sunny", "devices_off_m": 60.0,
-            "lock_exposure": "meter", "meter_views": 7, "accumulate": 8, "accumulate_gap": 4, "hold_clock": True, "clock_scale": 0.0002, "lock_white_point": True}
+            "lock_exposure": "meter", "meter_views": 7, "accumulate": 8, "accumulate_gap": 4, "hold_clock": True, "clock_scale": 0.0002, "lock_white_point": True,
+            "bloom": False}
 
 
 def _rz(deg):
@@ -296,8 +326,13 @@ class CyberpunkAdapter(Adapter):
             # engine options for this session (setting engine_options, "Category/Path Key": value), given back
             # when the session ends (the session job's option command)
             self.engine_options = {}
-            for name, value in (self.settings.get("engine_options") or {}).items():
+            opts = dict(self.settings.get("engine_options") or {})
+            if not self.settings.get("bloom", True):
+                opts.setdefault("Developer/FeatureToggles Bloom", False)
+            for name, value in opts.items():
                 cat, key = name.split(" ", 1)
+                if isinstance(value, bool):
+                    value = "true" if value else "false"
                 self.engine_options[name] = self.sess.cmd("option", "set %s %s %s" % (cat, key, value)).get("option")
         if self.hwnd and not window.set_client_size(self.hwnd, *render):
             raise AdapterError("the game window is %s, not %s" % (window.client_size(self.hwnd), render))

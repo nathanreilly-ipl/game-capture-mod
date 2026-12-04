@@ -212,7 +212,7 @@ return function(ctx)
 			known[key] = e
 		end
 	end
-	local remember_reach = 60     -- the reach of the last obstacles listing
+	local remember_reach = 60     -- the widest reach listed (at least 60 m): a step's end remembers that far
 	local function remember_around(radius)
 		for _, e in ipairs(player:GetEntitiesAroundObject(radius or remember_reach)) do
 			if select(2, pcall(function() return e:IsVehicle() end)) == true
@@ -233,6 +233,7 @@ return function(ctx)
 		ts:SetTimeDilation(REASON, HOLD)
 		frozen = true
 		known = {}
+		remember_reach = 60
 		pcall(remember_around)
 	end
 
@@ -818,7 +819,7 @@ return function(ctx)
 		local out = {}
 		local found, seen = {}, {}
 		local query = player:GetEntitiesAroundObject(reach)
-		remember_reach = reach
+		remember_reach = math.max(remember_reach, reach)
 		for _, e in ipairs(query) do
 			local ok, key = pcall(entity_key, e)
 			if ok and key and not seen[key] then
