@@ -18,7 +18,7 @@ import sys
 
 from PIL import Image, ImageDraw
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from take_frames import frame_file  # noqa: E402
+from take_frames import frame_file, logged  # noqa: E402
 
 
 def shots(take, camera):
@@ -26,13 +26,11 @@ def shots(take, camera):
     (t<frame>_<camera>_<index>): older takes of The Witcher 3 and Kingdom Come logged the game's own
     frame counter as "frame"."""
     out = []
-    with open(os.path.join(take, "capture_log.jsonl"), encoding="utf-8") as f:
-        for line in f:
-            e = json.loads(line)
-            head, rest = e["name"].split("_", 1)
-            path = frame_file(take, e["file"]) if e.get("accepted") and rest.rsplit("_", 1)[0] == camera else None
-            if path:
-                out.append((int(head[1:]), path))
+    for e in logged(take):      # a shot shared by several cameras counts for each (take_frames.logged)
+        head, rest = e["name"].split("_", 1)
+        path = frame_file(take, e["file"]) if e.get("accepted") and rest.rsplit("_", 1)[0] == camera else None
+        if path:
+            out.append((int(head[1:]), path))
     return sorted(out)
 
 

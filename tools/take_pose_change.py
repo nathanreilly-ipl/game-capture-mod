@@ -1,9 +1,9 @@
 """Whether the people of a take who do not walk still move their bodies: an idle animation (breathing,
-shifting weight, turning the head, gestures) or a frozen mannequin. Game-agnostic (it lives here so that a W3 fix merges on its own; it can move to tools/): reads a take's
+shifting weight, turning the head, gestures) or a frozen mannequin. Game-agnostic: reads a take's
 npc_tracks.jsonl, shots.json, capture_log.jsonl and frames. QC round 7 of The Witcher 3 asked for it
 (witcher3-040: 22 of 37 tracks with a path of 0.0 m, "I did not check whether those bodies animate").
 
-    uv run --project . python -m adapters.witcher3.probes.take_pose_change <take folder> [--cameras near_temporal_00,near_temporal_16]
+    uv run --project . python tools/take_pose_change.py <take folder> [--cameras near_temporal_00,near_temporal_16]
         [--out DIR] [--crops N]
 
 For each track (linked as tools/npc_tracks.py links them) and each fixed camera (a camera whose pose
@@ -39,7 +39,7 @@ import sys
 
 import numpy as np
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from npc_tracks import link, load   # noqa: E402
 from take_frames import frame_file   # noqa: E402
 

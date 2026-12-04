@@ -38,7 +38,8 @@ which of the loop's categories each tool serves: geometry, lighting or NPC, each
 | `qc_round.py <game> <round> [--upload]` | the capturing machine's takes | builds a QC round (docs/QC_LOOP.md step 3): per take the logs, full-resolution JPEG frames (every camera at every clip frame; a near sweep's every 6th pose and the poses around flagged ones), preview videos, sheets, temporal/sweep_flicker reports on the full take, and manifest.json | nothing itself: what reviewers get | all six (data) |
 | `npc_tracks.py <take>` | a take's npc_tracks.jsonl (the obstacle list at every clip frame, since 2026-11-25) and take.json | each person, animal and vehicle near the rig linked through the clip frames: speed per step; flags teleports, jerks (speed changing faster than a body can), dead stops, lifts (flung, flying, a cart lifting off), sharp turns, popping in or out inside the reach, people inside each other (`overlaps`: centres under 0.5 m apart), and coming within 2 m of the hidden player's parked spot; with shots.json, `close_to_camera`: anything in a camera's view nearer than 1.5 m; `events`: who entered or left the list per clip frame, at the reach's edge (walking in or out) or inside it (a spawn or despawn: flagged as a pop); a top-down map; `--draw near_temporal_00,...`: every box projected onto that camera's frames with its track's name and distance | NPCs teleporting, gliding, stopping or reacting to the hidden player; things flung by physics | take: NPC C and A, geometry C |
 | `qc_evidence.py <take>` | a take's frames and logs | timestamps.md (game time per shot and per clip frame: still within one, 1/fps between), per camera a strip of every clip frame and of the differences between neighbours (x6), crops around temporal_flicker's pops, a sweep's flagged poses with their neighbours and what neither has | where to look, and the frames that show it | take: all six (evidence) |
-| `take_frames.py` | a take folder | where a logged frame is: the log's file, or the same stem as .jpg/.png (a QC round) | used by the tools above, so they run on a round's JPEG frames | (helper) |
+| `take_frames.py` | a take folder | where a logged frame is: the log's file, or the same stem as .jpg/.png (a QC round); `logged()`: the log with a shot several cameras share (an ST-DM moving camera's clip frame 1 is temporal camera 00's shot) listed for each | used by the tools above, so they run on a round's JPEG frames | (helper) |
+| `take_pose_change.py <take> [--cameras A,B] [--crops N]` | a take's frames, npc_tracks.jsonl, shots.json | per still person (path under 0.05 m) and fixed camera: how much the person's box changes between clip frames and over the clip against the picture's floor outside every box; lists bodies that did not change as frozen, with crops (it does not know walls: look at the crops) | people at rest frozen while walkers walk (E9) | take: NPC C |
 
 Also: every take's `capture_log.jsonl` (each shot's game clock, rendered pose and field of view,
 picture saturation and brightness, health problems), `steps.jsonl` (each time step: world time
@@ -403,9 +404,9 @@ problem. Parking side effects: under water at Northside docks Cyberpunk's camera
 through the clip (no weight shift, head turn or gesture) in some cameras, while walkers walk on: an
 engine that animates only the people the rendered camera sees, with the camera held one way through
 the time steps, freezes everyone behind it in the other cameras' pictures.
-Check: a take's still people per camera (`adapters/witcher3/probes/take_pose_change.py`: how much
-each still person's box changes over the clip against the picture's floor, with crops to look at;
-it reads only the take, so it serves every game), or in the game their bones through steps with the
+Check: a take's still people per camera (`tools/take_pose_change.py`: how much
+each still person's box changes over the clip against the picture's floor, with crops to look at),
+or in the game their bones through steps with the
 camera facing away (`adapters/witcher3/probes/bone_probe.py`, `replay_probe.py --bones`).
 Games: The Witcher 3, QC round 7 (witcher3-040: 22 of 37 tracked people with a path of 0.0 m at
 Novigrad Docks; in free play, the camera facing one way for 12 s, 12 of 14 people behind it did not

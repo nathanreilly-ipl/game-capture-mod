@@ -501,8 +501,7 @@ the people the rendered camera sees, so with the camera held one way through the
 standing or sitting behind it stood frozen in the other cameras' pictures; the camera now turns round
 in place during each step. Any engine that culls animation by visibility does the same. Check RDR2,
 GTA V, Cyberpunk, KCD and Death Stranding: a take's still people per camera
-(`adapters/witcher3/probes/take_pose_change.py`, reads only the take; move it to `tools/` when a
-second game uses it), or the people's bones through steps with the camera facing away, as
+(`tools/take_pose_change.py`, reads only the take), or the people's bones through steps with the camera facing away, as
 `adapters/witcher3/probes/bone_probe.py` does.
 
 ## Every game: cloth through time steps

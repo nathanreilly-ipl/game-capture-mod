@@ -45,7 +45,7 @@ from collections import defaultdict
 import numpy as np
 from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from take_frames import frame_file  # noqa: E402
+from take_frames import frame_file, logged  # noqa: E402
 
 SIZE = (480, 270)
 
@@ -58,16 +58,14 @@ def cameras(take):
     name, since takes of The Witcher 3 and Kingdom Come before 2026-11-24 logged the game's own frame
     counter as "frame"."""
     by = defaultdict(list)
-    with open(os.path.join(take, "capture_log.jsonl"), encoding="utf-8") as f:
-        for line in f:
-            e = json.loads(line)
-            if not e.get("accepted"):
-                continue
-            head, rest = e["name"].split("_", 1)
-            cam = rest.rsplit("_", 1)[0]
-            path = frame_file(take, e["file"])
-            if path:
-                by[cam].append((int(head[1:]), path))
+    for e in logged(take):      # a shot shared by several cameras counts for each (take_frames.logged)
+        if not e.get("accepted"):
+            continue
+        head, rest = e["name"].split("_", 1)
+        cam = rest.rsplit("_", 1)[0]
+        path = frame_file(take, e["file"])
+        if path:
+            by[cam].append((int(head[1:]), path))
     return {c: sorted(v) for c, v in by.items() if len({fr for fr, _ in v}) >= 3}
 
 

@@ -30,12 +30,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import sweep_flicker  # noqa: E402
 import temporal_flicker  # noqa: E402
-from take_frames import frame_file  # noqa: E402
+from take_frames import frame_file, logged  # noqa: E402
 
 
 def rows_of(take):
-    with open(os.path.join(take, "capture_log.jsonl"), encoding="utf-8") as f:
-        return [json.loads(l) for l in f if l.strip()]
+    return logged(take)     # a shot shared by several cameras is listed for each (take_frames.logged)
 
 
 def game_time(r):
@@ -62,6 +61,8 @@ def timestamps(take, rows, out, fps):
     per_frame = defaultdict(set)
     for r in sorted(rows, key=lambda r: (camera_of(r["name"])[0], r["name"])):
         fr, cam = camera_of(r["name"])
+        if r.get("shared_from"):
+            cam += " (the shot of %s)" % camera_of(r["shared_from"])[1]
         pic = r.get("picture") or {}
         lines.append("| %d | %s | %s | %s | %s | %.1f | %.1f |" % (
             fr, cam, "" if game_time(r) is None else "%.6f" % game_time(r), "yes" if r.get("accepted") else "no", "; ".join(r.get("problems") or []),
