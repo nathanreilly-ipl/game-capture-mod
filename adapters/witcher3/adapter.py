@@ -84,9 +84,12 @@ camera 00 turned round in place during the step, no band (1.27 against 0.86, peo
 camera 16 (2.5 m), the band again (1.89 against 0.67). So every step of a take is taken from one
 pose (setting step_from, prepare_take): the mean position of all the take's cameras, facing as the
 first. The round-6 docks clip replayed for 10 clip frames (probes/replay_probe.py,
-tools/temporal_flicker.py): first_step_ratio 1.69 -> 1.24 (camera 00, its brightness blip at clip
-frame 1 gone) and 1.68 -> 0.98 (camera 16); the water band of camera 00 from clip frame 1 to 2 3.81
--> 0.74 levels, later steps 0.58-0.71.
+tools/temporal_flicker.py, twice each): first_step_ratio 1.69/1.68 -> 1.24/1.34 (camera 00, its
+brightness blip at clip frame 1 of -0.33/-0.36 gone) and 1.68/1.39 -> 0.98/0.98 (camera 16); the
+water band of camera 00 from clip frame 1 to 2 3.81/3.71 -> 0.74/0.68 levels, later steps 0.58-0.76.
+The eye adapts to what the camera sees during the steps: stepped from camera 16 after a pre-roll at
+camera 00, camera 00's brightness jumped 0.4% at clip frame 2; from one pose it drifts smoothly
+(0.15% at the first step, then about 0.05% a step, both ways the same slow trend).
 
 Player. Hidden (his items and a horse he rides with him) and, for a take, parked where he stands
 as a ghost: not seen by people (SetGameplayVisibility) and without character collisions, his
