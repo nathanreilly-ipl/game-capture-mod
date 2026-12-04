@@ -16,8 +16,9 @@ carries a QC tag (qc_tag: pending / accepted / retake / dropped, with the review
 and in <hash>.qc.json beside it; when Nathan's verdict changes, the watch uploads the new <hash>.qc.json and
 <prefix>/game_captures/qc_status.json (every shipped capture's tag). The hub's viewer reads none of these: a row
 changes only when the publisher publishes it again (publisher, 2026-12-04), so every change is queued
-(out/deliver/game_captures/hub_queue.json: add, replace with the new tag, withdraw for a drop or a retake) and
-mailed to the publisher (claude-mail, PUBLISHER) as one list at most once an hour.
+(out/deliver/game_captures/hub_queue.json) and mailed to the publisher (claude-mail, PUBLISHER) as one list at most
+once an hour. The QC status shows on the hub as the set a row is in (SETS: accepted in ue_multirig_beta_game_captures,
+no verdict yet in ue_multirig_beta_game_captures_pending); a dropped or retaken capture's row is withdrawn.
 
 The contract (MyProjectSynthetic .claude/skills/multirig-ship, section 1): per capture, under
 <prefix>/<batch>/<hash>/, <hash>.tar (one uncompressed tar of delivery/, every member a regular file),
@@ -341,7 +342,11 @@ STATUS = {"accept": "accepted", "retake": "retake", "drop": "dropped", None: "pe
 RETRY_S = 3600                 # a failed ship is tried again after an hour
 PUBLISHER = os.environ.get("CAPTURE_HUB_PUBLISHER") or "kelvin.cai@cw-eu/frontdesk"   # claude-mail address
 MAIL_S = 3600                  # the publisher hears of changes at most once an hour, as one list
-SHOWN = ("pending", "accepted")  # statuses a row is shown with; dropped and retake rows are withdrawn (publisher, 2026-12-04)
+# the hub shows a QC status only as the set a row is in (publisher, 2026-12-04: its viewer filters by set; it reads
+# no tag of ours): accepted rows in SET, rows without a verdict yet in SET_pending; dropped and retaken rows are
+# withdrawn (the retake comes back as a new capture, a new hash)
+SETS = {"accepted": SET, "pending": SET + "_pending"}
+LABELS = {SET: "Game captures", SET + "_pending": "Game captures (QC pending)"}
 
 
 def qc_tag(game, cid, e):
@@ -408,7 +413,7 @@ def sync(upload=True, log=print):
                         {"failed": out.get("reason"), "failed_at": time.time(), "attempts": int(d.get("attempts") or 0) + 1})
                 log("%s: %s" % (cid, "shipped %s" % out["hash"] if out.get("shipped") else "NOT shipped: %s" % out.get("reason")))
                 if out.get("shipped"):
-                    queue(out["hash"], "add", cid, tag)
+                    queue(out["hash"], cid, tag)
                 changed += 1
             elif (d.get("qc_status"), d.get("qc_verdict")) != (tag["status"], tag["verdict"]):
                 if not upload:
@@ -428,7 +433,7 @@ def sync(upload=True, log=print):
                     led["captures"][cid]["delivery"].update(qc_status=tag["status"], qc_verdict=tag["verdict"],
                                                             qc_at=time.strftime("%Y-%m-%dT%H:%M:%S"))
                 log("%s: QC tag %s -> %s" % (cid, d.get("qc_status"), tag["status"]))
-                queue(d["hash"], "replace" if tag["status"] in SHOWN else "withdraw", cid, tag)
+                queue(d["hash"], cid, tag)
                 changed += 1
     if changed and upload:
         err = put_json(index(), "%s/%s/qc_status.json" % (PREFIX, BATCH))
@@ -445,7 +450,7 @@ def _queue_path():
 
 def _load_queue():
     p = _queue_path()
-    return json.load(open(p)) if os.path.exists(p) else {"items": {}, "last_mail": 0, "mails": []}
+    return json.load(open(p)) if os.path.exists(p) else {"items": {}, "published": {}, "last_mail": 0, "mails": []}
 
 
 def _save_queue(q):
@@ -456,21 +461,28 @@ def _save_queue(q):
     os.replace(tmp, _queue_path())
 
 
-def queue(h, action, cid, tag):
-    """A change the publisher has not heard of: add (shipped), replace (its QC tag changed, the row stays) or
-    withdraw (dropped, or retaken: the retake is a new capture, a new hash). An add not announced yet stays an
-    add with the new tag, and goes away if withdrawn before the publisher heard of it."""
+def queue(h, cid, tag):
+    """A change the publisher has not heard of yet: the set the capture's row belongs in now (SETS by its QC
+    status; None: withdrawn). Only the latest change per hash is kept; notify() compares it with the set the
+    publisher last heard of ("published")."""
     q = _load_queue()
-    prev = q["items"].get(h)
-    if prev and prev["action"] == "add":
-        if action == "withdraw":
-            q["items"].pop(h)
-            _save_queue(q)
-            return
-        action = "add"
-    q["items"][h] = {"action": action, "capture": cid, "game": tag["game"], "location": tag["location"],
+    q["items"][h] = {"set": SETS.get(tag["status"]), "capture": cid, "game": tag["game"], "location": tag["location"],
                      "status": tag["status"], "at": time.strftime("%Y-%m-%dT%H:%M:%S")}
     _save_queue(q)
+
+
+def plan_mail(q):
+    """{publish: {set: [(hash, item)]}, move: [(hash, item, from)], withdraw: [(hash, item, from)]} of the queue."""
+    pub, move, wd = {}, [], []
+    for h, it in sorted(q["items"].items()):
+        was = (q.get("published") or {}).get(h)
+        if it["set"] and was and was != it["set"]:
+            move.append((h, it, was))
+        elif it["set"]:
+            pub.setdefault(it["set"], []).append((h, it))         # new, or the same set with a new combo json
+        elif was:
+            wd.append((h, it, was))
+    return {"publish": pub, "move": move, "withdraw": wd}
 
 
 def notify(log=print, force=False):
@@ -478,26 +490,41 @@ def notify(log=print, force=False):
     q = _load_queue()
     if not q["items"] or (not force and time.time() - float(q.get("last_mail") or 0) < MAIL_S):
         return False
-    lines = ["Game captures for the STDM Data Hub's Game captures page (set %s), sent by capture_mod's qc-deliver"
-             % SET, "prefix %s/%s/  (each <hash>/: tar, combo.json, previews, qc.json)" % (PREFIX, BATCH), ""]
-    for act, what in (("add", "publish (new)"), ("replace", "replace (its QC tag changed; the combo json is rewritten)"),
-                      ("withdraw", "withdraw (Nathan dropped it or had it retaken)")):
-        hs = sorted((h, it) for h, it in q["items"].items() if it["action"] == act)
-        if hs:
-            lines.append("%s: %d" % (what, len(hs)))
-            lines += ["  %s  %s  %s  %s" % (h, it["status"], it["game"], it["location"]) for h, it in hs]
-            lines.append("")
-    lines.append("Every shipped capture with its QC tag: %s/%s/qc_status.json. QC status: pending = no verdict from "
-                 "Nathan yet, accepted = his verdict. Replies to nathan.reilly@coreweave/qc-master." % (PREFIX, BATCH))
-    r = subprocess.run([MAIL, "send", PUBLISHER, "-s", "Game captures: %d change(s) to publish" % len(q["items"]),
+    m = plan_mail(q)
+    if not (m["publish"] or m["move"] or m["withdraw"]):           # withdrawn before the publisher heard of them
+        q["items"] = {}
+        _save_queue(q)
+        return False
+    row = lambda h, it: "  %s  %s  %s  %s" % (h, it["status"], it["game"], it["location"])
+    lines = ["Game captures for the STDM Data Hub, sent by capture_mod's qc-deliver. Prefix %s/%s/ (each <hash>/: tar, "
+             "combo.json, previews, qc.json). Sets: %s." % (PREFIX, BATCH, "; ".join("%s = %s (\"%s\")" % (
+                 st, s, LABELS[s]) for st, s in sorted(SETS.items()))), ""]
+    for st, rows in sorted(m["publish"].items()):
+        lines += ["publish into %s (new, or its combo json rewritten): %d" % (st, len(rows))] + [row(h, it) for h, it in rows] + [""]
+    if m["move"]:
+        lines += ["move (Nathan's verdict changed the set): withdraw from the old set, publish into the new: %d" % len(m["move"])]
+        lines += ["%s  %s -> %s" % (row(h, it), was, it["set"]) for h, it, was in m["move"]] + [""]
+    if m["withdraw"]:
+        lines += ["withdraw (Nathan dropped it or had it retaken): %d" % len(m["withdraw"])]
+        lines += ["%s  from %s" % (row(h, it), was) for h, it, was in m["withdraw"]] + [""]
+    lines.append("Every shipped capture with its QC tag: %s/%s/qc_status.json. Replies to nathan.reilly@coreweave/qc-master."
+                 % (PREFIX, BATCH))
+    n = sum(len(v) for v in m["publish"].values()) + len(m["move"]) + len(m["withdraw"])
+    r = subprocess.run([MAIL, "send", PUBLISHER, "-s", "Game captures: %d change(s) to publish" % n,
                         "-m", "\n".join(lines)], capture_output=True, text=True)
     if r.returncode != 0:
         log("mail to %s failed: %s" % (PUBLISHER, (r.stderr or r.stdout).strip()[:300]))
         return False
+    pubd = q.setdefault("published", {})
+    for h, it in q["items"].items():
+        if it["set"]:
+            pubd[h] = it["set"]
+        else:
+            pubd.pop(h, None)
     q["mails"] = (q.get("mails") or [])[-50:] + [{"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "items": q["items"]}]
     q["items"], q["last_mail"] = {}, time.time()
     _save_queue(q)
-    log("mailed %s: %d change(s)" % (PUBLISHER, len(q["mails"][-1]["items"])))
+    log("mailed %s: %d change(s)" % (PUBLISHER, n))
     return True
 
 

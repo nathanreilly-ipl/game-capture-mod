@@ -76,20 +76,23 @@ def main():
     t = deliver.qc_tag("rdr2", "c1", {"review": rv, "decision": {"action": "retake", "reason": "r", "at": "x"}})
     assert t["status"] == "retake" and t["reason"] == "r" and t["decided_at"] == "x"
     assert not deliver.wanted({"review": rv, "decision": {"action": "retake"}})       # his retake: not shipped
-    # the publisher's queue (no mail sent here): an add not announced yet stays an add, or vanishes if withdrawn
+    # the publisher's queue (no mail sent here): the set a row belongs in, against the set the publisher last heard of
     import tempfile
     deliver.ROOT = tempfile.mkdtemp()
     tag = deliver.qc_tag("rdr2", "c1", {"review": rv, "location": {"id": "loc"}})
-    deliver.queue("gc1", "add", "c1", tag)
-    deliver.queue("gc1", "replace", "c1", dict(tag, status="accepted"))
-    q = deliver._load_queue()["items"]
-    assert q["gc1"]["action"] == "add" and q["gc1"]["status"] == "accepted", q
-    deliver.queue("gc1", "withdraw", "c1", dict(tag, status="dropped"))
-    assert "gc1" not in deliver._load_queue()["items"]
-    deliver.queue("gc2", "replace", "c2", dict(tag, status="accepted"))
-    deliver.queue("gc2", "withdraw", "c2", dict(tag, status="dropped"))
-    assert deliver._load_queue()["items"]["gc2"]["action"] == "withdraw"
-    print("3 ok: the publisher's queue: add, replace, withdraw (an add withdrawn before the mail is never sent)")
+    A, P = deliver.SETS["accepted"], deliver.SETS["pending"]
+    deliver.queue("gc1", "c1", tag)                                        # new, no verdict: the pending set
+    deliver.queue("gc2", "c2", dict(tag, status="accepted"))               # accepted, was pending: a move
+    deliver.queue("gc3", "c3", dict(tag, status="dropped"))                # dropped after it was published: withdraw
+    deliver.queue("gc4", "c4", dict(tag, status="dropped"))                # dropped before anyone heard of it: nothing
+    q = deliver._load_queue()
+    q["published"] = {"gc2": P, "gc3": A}
+    m = deliver.plan_mail(q)
+    assert [h for h, _ in m["publish"][P]] == ["gc1"] and A not in m["publish"], m
+    assert [(h, was) for h, _, was in m["move"]] == [("gc2", P)] and m["move"][0][1]["set"] == A, m
+    assert [(h, was) for h, _, was in m["withdraw"]] == [("gc3", A)], m
+    print("3 ok: the publisher's list: new rows into the pending set, a verdict moves a row to the accepted set, a drop "
+          "withdraws it (and nothing for a capture dropped before the publisher heard of it)")
     print("2 ok: every reviewed capture but a suggested drop goes to the hub (Nathan's accept wins, his drop stops it); "
           "the QC tag is pending until his verdict")
     print("1 ok: a multirig rig becomes multirig's plan (groups, kinds, times, CV-world poses, subject box, "
