@@ -158,6 +158,14 @@ over many frames. Without Ray Reconstruction (the game's own denoiser) the same 
 (probes/settings_sweep.py, Mulbrydale, 2026-11-23; each a fresh start of the game, so the people
 differ). Which gives steadier sweeps is measured with tools/sweep_flicker.py.
 
+Sweeps. What tools/sweep_flicker.py reports for a near sweep here is the view, not flicker: a stretch
+of the sweep captured twice at one held instant (probes/sweep_repeat_probe.py, CoreWeave, 2026-12-04)
+gives the same roughness in both passes (Novigrad Docks poses 70-90: 11.834 / 11.835; Crookback Bog
+98-120: 12.285 / 12.285; Mulbrydale 310-330: 14.706 / 14.706) and the same brightness jitter pose by
+pose (0.142 / 0.140 at the docks), while each pose differs from itself by 0.15, 0.26 and 0.37 levels
+of 255 (the renderer). Whole sweeps that day: 9.33, 13.80, 15.28; no pose above 1.036 x the roughness
+of its neighbours.
+
 Exposure. Does not re-adapt between views of the held world (tools/exposure_check.py, Novigrad
 docks, noon, 2026-11-23): one view reads 54.44 of 255 after itself, 54.02 just after the bright
 sky and 54.35 after the dark ground, and 54.36-54.39 later. No lock.
