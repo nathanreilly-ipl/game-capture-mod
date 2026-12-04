@@ -500,15 +500,23 @@ runs that repository's own `layout_multirig.py` and `ship_multirig.py` (read fro
 pinned commit) on the take's package. The hub's publisher (`kelvin.cai@cw-eu/frontdesk` on claude-mail)
 publishes from `s3://data-synthetic-eu/multirig_ue_beta/<owner>/<batch>/`.
 
+Which captures (Nathan, 2026-12-04): every capture the capture review did not reject outright (a
+suggested drop, unless he accepts it), in one hub batch, `game_captures`, each with a QC tag that
+follows his verdict on the QC site: `pending` until he gives one, then `accepted`, `retake` or
+`dropped`. The tag is in the capture's combo json, in `<hash>.qc.json` beside it (rewritten when the
+verdict changes) and in `qc_status.json` at the batch root (every shipped capture).
+
 ```bash
-./capture.sh deliver rdr2 <capture id>             # lay out, verify, tar: nothing uploaded
-./capture.sh deliver rdr2 <capture id> --upload    # an accepted capture to the hub's prefix
-./capture.sh deliver rdr2 <capture id> --test --upload   # any capture, under _test/ only
+./capture.sh deliver --watch                       # for good (process-host run qc-deliver): ship and retag
+./capture.sh deliver --sync                        # what a pass would do, nothing uploaded (--upload: do it)
+./capture.sh deliver rdr2 <capture id>             # one capture: lay out, verify, tar: nothing uploaded
+./capture.sh deliver rdr2 <capture id> --test --upload   # under _test/ only
 ```
 
 First RDR2 multirig take (Saint Denis, 120 clip frames, the near ring: 75 cameras), 2026-12-04: every
 camera verified against the plan (poses within 3e-13 cm, 1.2e-6 degrees), a 2.69 GB tar, previews
-single + STDM mosaic + spatial mosaic, no depth previews (a game capture has no depth), 18 s.
+single + STDM mosaic + spatial mosaic, no depth previews (a game capture has no depth), 18 s; shipped
+under `_test/` as gc27253886 in 71 s, every object read back by size.
 
 ## Adding a game
 

@@ -63,6 +63,20 @@ def main():
         raise AssertionError("a take without temporal view 00 must be refused")
     except SystemExit:
         pass
+    # which captures go to the hub, and their QC tag (Nathan, 2026-12-04: all but those fully rejected)
+    rv = {"state": "reviewed", "suggest": "look", "spots": [{}, {}], "summary": "s", "finished_at": "t"}
+    assert deliver.wanted({"review": rv})
+    assert not deliver.wanted({"review": dict(rv, state="queued")})
+    assert not deliver.wanted({"review": dict(rv, suggest="drop")})                       # fully rejected
+    assert deliver.wanted({"review": dict(rv, suggest="drop"), "decision": {"action": "accept"}})   # his word wins
+    assert not deliver.wanted({"review": rv, "decision": {"action": "drop"}})
+    assert deliver.wanted({"review": dict(rv, suggest="retake")})
+    t = deliver.qc_tag("rdr2", "c1", {"review": rv, "location": {"id": "loc"}})
+    assert t["status"] == "pending" and t["verdict"] is None and t["review"]["suggest"] == "look" and t["review"]["spots"] == 2
+    t = deliver.qc_tag("rdr2", "c1", {"review": rv, "decision": {"action": "retake", "reason": "r", "at": "x"}})
+    assert t["status"] == "retake" and t["reason"] == "r" and t["decided_at"] == "x"
+    print("2 ok: every reviewed capture but a suggested drop goes to the hub (Nathan's accept wins, his drop stops it); "
+          "the QC tag is pending until his verdict")
     print("1 ok: a multirig rig becomes multirig's plan (groups, kinds, times, CV-world poses, subject box, "
           "jobs; only captured cameras; random temporal slots dropped); the hash is stable gc + 8 digits")
 

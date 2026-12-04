@@ -2,9 +2,19 @@
 MyProjectSynthetic's own layout and ship code (Nathan, 2026-12-04: a separate Game captures section on the hub,
 accepted captures copied into s3://data-synthetic-eu, a converter written for them).
 
-    capture deliver <game> <capture id>             lay out, verify, depth previews, tar; nothing uploaded
-    capture deliver <game> <capture id> --upload    the same, then shipped to the hub's batch prefix
-    capture deliver --take <take dir> --test [--upload]   a capture not accepted (yet), under _test/ only
+    capture deliver --watch                         for good (process-host run qc-deliver): every capture the
+                                                    capture review did not reject outright is shipped, and its QC
+                                                    tag follows Nathan's verdict on the QC site
+    capture deliver --sync [--upload]               one pass of that
+    capture deliver <game> <capture id> [--upload]  one capture: lay out, verify, depth previews, tar (and ship)
+    capture deliver <game> <capture id> --test --upload   under _test/ (multirig-ship rule 4)
+
+Which captures (Nathan, 2026-12-04: "upload all captures that didn't get fully rejected by capture pre-review,
+and then it should get automatically updated with QC tags based on my verdict"): every reviewed capture
+whose capture review did not suggest a drop (or that Nathan accepted), in one hub batch, game_captures. Each
+carries a QC tag (qc_tag: pending / accepted / retake / dropped, with the review's suggestion) in its combo json
+and in <hash>.qc.json beside it; when Nathan's verdict changes, the watch uploads the new <hash>.qc.json and
+<prefix>/game_captures/qc_status.json (every shipped capture's tag), which the publisher reads.
 
 The contract (MyProjectSynthetic .claude/skills/multirig-ship, section 1): per capture, under
 <prefix>/<batch>/<hash>/, <hash>.tar (one uncompressed tar of delivery/, every member a regular file),
@@ -260,58 +270,196 @@ def depth_previews(cdir, h):
     return p if os.path.exists(p) else None, r.returncode
 
 
-def deliver(take_dir, batch, test=False, upload=False, decision=None):
-    """Lay out, verify and (upload) one capture; returns ship_combo's record plus ours."""
+def deliver(take_dir, batch, test=False, upload=False, decision=None, qc=None):
+    """Lay out, verify and (upload) one capture; returns ship_combo's record plus ours. qc: the capture's QC tag,
+    written into its combo json and shipped beside it as <hash>.qc.json."""
     cdir, cj, verify = prepare(take_dir, batch)
     h = os.path.basename(cdir)
+    if qc is not None:
+        c = json.load(open(cj))
+        c["qc"] = qc
+        with open(cj, "w") as fh:
+            json.dump(c, fh, indent=1)
     dp, rc = depth_previews(cdir, h)
     prefix = "%s/%s" % (TEST_PREFIX if test else PREFIX, batch)
     ship = _ship_module(tools())
     t0 = time.time()
     out = ship.ship_combo(cdir, prefix, combo_json=cj, endpoint=ENDPOINT, tmp=tempfile.gettempdir(),
                           dry_run=not upload, s3=_s3(ship) if upload else None)
+    if out.get("shipped") and qc is not None:
+        err = put_json(qc, "%s/%s/%s.qc.json" % (prefix, h, h))
+        out["qc_uploaded"] = not err
+        if err:
+            out.update(shipped=False, reason="qc tag: %s" % err)
     out.update({"take": os.path.abspath(take_dir), "batch": batch, "test": bool(test), "set": SET,
                 "verify": {k: verify.get(k) for k in ("pass", "cameras", "ok", "max_pos_err_cm", "max_fwd_err_deg",
                                                       "max_up_err_deg", "max_fl_err_px")},
                 "problems": (verify.get("problems") or [])[:10], "depthprev": bool(dp), "depthprev_rc": rc,
                 "seconds": round(time.time() - t0, 1), "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
-                "mps_commit": MPS_COMMIT, "decision": decision})
+                "mps_commit": MPS_COMMIT, "decision": decision, "qc": qc})
     with open(os.path.join(ROOT, batch, "deliveries.jsonl"), "a") as fh:
         fh.write(json.dumps(out) + "\n")
     return out
 
 
+def put_json(obj, url):
+    """'' or the error: a small JSON object to s3://bucket/key, with the bucket's storage class."""
+    fd, p = tempfile.mkstemp(suffix=".json")
+    with os.fdopen(fd, "w") as fh:
+        json.dump(obj, fh, indent=1)
+    try:
+        r = subprocess.run(["aws", "s3", "cp", p, url, "--only-show-errors", "--storage-class", STORAGE_CLASS,
+                            "--content-type", "application/json", "--endpoint-url", ENDPOINT],
+                           capture_output=True, text=True)
+        return "" if r.returncode == 0 else r.stderr.strip()[:300]
+    finally:
+        os.remove(p)
+
+
+# --- the QC tag and the hub batch that follows capture QC ------------------------------------------------
+BATCH = "game_captures"        # every capture of every game in one hub batch (a capture keeps its hash)
+STATUS = {"accept": "accepted", "retake": "retake", "drop": "dropped", None: "pending"}
+RETRY_S = 3600                 # a failed ship is tried again after an hour
+
+
+def qc_tag(game, cid, e):
+    """A capture's QC state for the hub row: Nathan's verdict on the QC site once he gives one, before that the
+    capture review's suggestion."""
+    rv, dec = e.get("review") or {}, e.get("decision") or {}
+    return {"schema": "game_capture_qc/v1", "game": game, "capture": cid,
+            "location": (e.get("location") or {}).get("id"),
+            "status": STATUS.get(dec.get("action")), "verdict": dec.get("action"), "reason": dec.get("reason") or None,
+            "decided_at": dec.get("at"),
+            "review": {"suggest": rv.get("suggest"), "spots": len(rv.get("spots") or []), "summary": rv.get("summary"),
+                       "at": rv.get("finished_at")},
+            "note": "status: pending (no verdict yet), accepted, retake (captured again) or dropped; the verdict is "
+                    "Nathan's on the capture QC site, the review a Sonnet reviewer's suggestion"}
+
+
+def wanted(e):
+    """Whether a capture goes to the hub: reviewed, and not fully rejected (the review suggested a drop and
+    Nathan did not accept it, or Nathan dropped it before it shipped)."""
+    rv, act = e.get("review") or {}, (e.get("decision") or {}).get("action")
+    if rv.get("state") != "reviewed":
+        return False
+    if act == "accept":
+        return True
+    return rv.get("suggest") != "drop" and act != "drop"
+
+
+def index(prefix=PREFIX):
+    """<prefix>/<batch>/qc_status.json: every shipped capture's hash and QC tag, for the publisher."""
+    from . import qc_captures
+    rows = []
+    for g in qc_captures.games():
+        for cid, e in sorted(qc_captures.load(g)["captures"].items()):
+            d = e.get("delivery") or {}
+            if d.get("hash") and d.get("prefix", "").startswith(prefix):
+                rows.append({"hash": d["hash"], **qc_tag(g, cid, e)})
+    return {"schema": "game_capture_qc_index/v1", "set": SET, "updated": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "captures": rows}
+
+
+def sync(upload=True, log=print):
+    """One pass: ship every wanted capture not shipped yet, upload a changed QC tag, and the index when anything
+    changed. Returns the number of changes."""
+    from . import qc_captures
+    changed = 0
+    for g in qc_captures.games():
+        for cid, e in sorted(qc_captures.load(g)["captures"].items()):
+            d, tag = e.get("delivery") or {}, qc_tag(g, cid, e)
+            if not d.get("hash"):
+                if not wanted(e) or (d.get("failed_at") and time.time() - d["failed_at"] < RETRY_S):
+                    continue
+                if not upload:
+                    log("%s: would ship (%s, review %s)" % (cid, tag["status"], tag["review"]["suggest"]))
+                    continue
+                log("%s: shipping (%s)" % (cid, tag["status"]))
+                try:
+                    out = deliver(e["take_dir"], BATCH, upload=upload, decision=tag["verdict"], qc=tag)
+                except (SystemExit, Exception) as ex:     # noqa: BLE001 -- one capture never stops the others
+                    out = {"shipped": False, "reason": "%s: %s" % (type(ex).__name__, ex)}
+                with qc_captures._ledger(g) as led:
+                    led["captures"][cid]["delivery"] = (
+                        {"hash": out["hash"], "prefix": out["prefix"], "set": SET, "at": out["at"],
+                         "qc_status": tag["status"], "qc_verdict": tag["verdict"]} if out.get("shipped") else
+                        {"failed": out.get("reason"), "failed_at": time.time(), "attempts": int(d.get("attempts") or 0) + 1})
+                log("%s: %s" % (cid, "shipped %s" % out["hash"] if out.get("shipped") else "NOT shipped: %s" % out.get("reason")))
+                changed += 1
+            elif (d.get("qc_status"), d.get("qc_verdict")) != (tag["status"], tag["verdict"]):
+                if not upload:
+                    log("%s: would retag %s -> %s" % (cid, d.get("qc_status"), tag["status"]))
+                    continue
+                err = put_json(tag, "%s/%s/%s.qc.json" % (d["prefix"], d["hash"], d["hash"]))
+                if err:
+                    log("%s: QC tag not uploaded: %s" % (cid, err))
+                    continue
+                with qc_captures._ledger(g) as led:
+                    led["captures"][cid]["delivery"].update(qc_status=tag["status"], qc_verdict=tag["verdict"],
+                                                            qc_at=time.strftime("%Y-%m-%dT%H:%M:%S"))
+                log("%s: QC tag %s -> %s" % (cid, d.get("qc_status"), tag["status"]))
+                changed += 1
+    if changed and upload:
+        err = put_json(index(), "%s/%s/qc_status.json" % (PREFIX, BATCH))
+        log("qc_status.json: %s" % (err or "uploaded"))
+    return changed
+
+
+def watch(interval=120):
+    """For good (process-host run qc-deliver): sync every interval seconds."""
+    def log(msg):
+        print("%s %s" % (time.strftime("%H:%M:%S"), msg), flush=True)
+    log("deliver watch: every %d s, %s/%s" % (interval, PREFIX, BATCH))
+    while True:
+        try:
+            sync(log=log)
+        except Exception as ex:                          # noqa: BLE001 -- keep watching
+            log("sync failed: %s: %s" % (type(ex).__name__, ex))
+        time.sleep(interval)
+
+
 # --- CLI ---------------------------------------------------------------------------------------------------
 def add_parser(sub):
-    s = sub.add_parser("deliver", help="an accepted capture to the STDM Data Hub's Game captures page (multirig delivery)")
+    s = sub.add_parser("deliver", help="captures to the STDM Data Hub's Game captures page (multirig deliveries)")
     s.add_argument("game", nargs="?")
     s.add_argument("capture", nargs="?", help="a capture id (capture qc captures list)")
-    s.add_argument("--take", help="a take dir instead of a capture id (with --test only, unless accepted)")
-    s.add_argument("--batch", default=None, help="the S3 batch dir (default gc_<today>)")
+    s.add_argument("--take", help="a take dir instead of a capture id (with --test)")
+    s.add_argument("--batch", default=None, help="the S3 batch dir (default %s; with --test gc_test_<today>)" % BATCH)
     s.add_argument("--test", action="store_true", help="under %s/<batch>/ (multirig-ship rule 4)" % TEST_PREFIX)
     s.add_argument("--upload", action="store_true", help="ship it (default: lay out, verify and tar only, nothing uploaded)")
+    s.add_argument("--sync", action="store_true", help="one pass of what --watch does")
+    s.add_argument("--watch", action="store_true", help="for good: ship every capture not fully rejected, keep its "
+                                                        "QC tag in step with Nathan's verdict (process-host run qc-deliver)")
+    s.add_argument("--interval", type=int, default=120)
     s.set_defaults(fn=lambda a: sys.exit(cmd(a)))
 
 
 def cmd(a):
     from . import qc_captures
-    batch = a.batch or time.strftime("gc_%Y%m%d")
-    decision = None
+    if a.watch:
+        return watch(a.interval)
+    if a.sync:
+        return 0 if sync(upload=a.upload) >= 0 else 1
+    batch = a.batch or (time.strftime("gc_test_%Y%m%d") if a.test else BATCH)
+    tag = None
     if a.capture:
         e = qc_captures.get(a.game, a.capture)
-        decision = (e.get("decision") or {}).get("action")
-        take_dir = e["take_dir"]
+        tag, take_dir = qc_tag(a.game, a.capture, e), e["take_dir"]
+        if not a.test and not wanted(e):
+            raise SystemExit("%s is not for the hub (review %s, verdict %s)" % (a.capture, (e.get("review") or {}).get(
+                "suggest"), tag["verdict"]))
     elif a.take:
         take_dir = a.take
+        if not a.test:
+            raise SystemExit("a take dir without a capture id ships under _test/ only (--test)")
     else:
-        raise SystemExit("name a capture (game and capture id) or --take")
-    if decision != "accept" and not a.test:
-        raise SystemExit("only accepted captures go to the hub (decision: %s); --test ships it under _test/" % decision)
-    out = deliver(take_dir, batch, test=a.test, upload=a.upload, decision=decision)
+        raise SystemExit("name a capture (game and capture id), --take with --test, --sync or --watch")
+    out = deliver(take_dir, batch, test=a.test, upload=a.upload, decision=(tag or {}).get("verdict"), qc=tag)
     print(json.dumps({k: out.get(k) for k in ("hash", "shipped", "reason", "prefix", "verify", "problems", "objects",
-                                              "previews", "depthprev")}, indent=1))
+                                              "previews", "depthprev", "qc_uploaded")}, indent=1))
     if a.capture and out.get("shipped") and not a.test:
         with qc_captures._ledger(a.game) as led:
             led["captures"][a.capture]["delivery"] = {"hash": out["hash"], "prefix": out["prefix"], "set": SET,
-                                                      "at": out["at"]}
+                                                      "at": out["at"], "qc_status": tag["status"],
+                                                      "qc_verdict": tag["verdict"]}
     return 0 if (out.get("shipped") or (not a.upload and out.get("dry_run"))) else 1
