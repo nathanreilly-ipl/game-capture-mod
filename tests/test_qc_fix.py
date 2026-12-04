@@ -207,6 +207,23 @@ def main():
     print("6 ok: sandbox binds the job's out/ at out/'s real path, out/host read-only but its logs, the clone, not the main "
           "copy; Landlock around bubblewrap, no PID namespace")
 
+    # 7: an expired Claude login is told apart from other failures, and the fixers' installed files from the rest
+    outs = {"expired": {"is_error": True, "result": "Failed to authenticate: this login reached its time limit and cannot "
+                                                    "be renewed. Run `claude auth login` to sign in again"},
+            "api": {"is_error": True, "result": "API Error: 500"}, "fine": {"is_error": False, "result": "done"}}
+    seen = {}
+    for k, v in outs.items():
+        p = os.path.join(TMP, "out_%s.json" % k)
+        with open(p, "w") as f:
+            json.dump(v, f)
+        seen[k] = qc_fix.login_failed(p)
+    assert seen == {"expired": True, "api": False, "fine": False}, seen
+    inst = qc_fix.installed_changes(["adapters/w/ws/capture_mod.ws", "adapters/c/lua/jobs/cam_session.lua", "adapters/c/adapter.py",
+                                     "adapters/c/lua/capture_mod/init.lua", "adapters/d/plugin/src/hook.cpp", "adapters/g/install.py"])
+    assert inst == ["adapters/w/ws/capture_mod.ws", "adapters/c/lua/capture_mod/init.lua", "adapters/d/plugin/src/hook.cpp",
+                    "adapters/g/install.py"], inst
+    print("7 ok: an expired login found in the agent's output; install_changed for installed scripts, not session jobs")
+
 
 if __name__ == "__main__":
     try:

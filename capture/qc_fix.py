@@ -420,7 +420,20 @@ def run_fixer(job, s, slot, text, resume=None, timeout_s=None):
         sid = read_json(out_path).get("session_id") or sid
     except (OSError, ValueError):
         pass
+    if login_failed(out_path):
+        set_job(job["id"], login_failed=_now())
     return p.returncode, sid, (timeout_s and time.time() - t0 > timeout_s)
+
+
+def login_failed(out_path):
+    """The agent's pass ended on the Claude login (its time limit reached, 2026-12-04: both fixers' passes
+    failed one after another and the loop stood still for 8 hours behind a 'no hand-off')."""
+    try:
+        r = read_json(out_path)
+    except (OSError, ValueError):
+        return False
+    text = str(r.get("result") or "")
+    return bool(r.get("is_error")) and any(k in text for k in ("Failed to authenticate", "claude auth login", "setup-token"))
 
 
 def read_handoff(job):
@@ -475,7 +488,8 @@ def run_fix(job_id, slot, s=None):
         head = checkout(clone, job["branch"], "origin/master")
         set_job(job_id, base=head)
     install_scripts(clone, game, s)
-    set_job(job_id, attempts=int(job.get("attempts") or 0) + 1, slot=slot, started=_now(), host=os.uname().nodename)
+    set_job(job_id, attempts=int(job.get("attempts") or 0) + 1, slot=slot, started=_now(), host=os.uname().nodename,
+            login_failed=None)
     job = load_state()["jobs"][job_id]
     v = _values(job, s, slot)
     if again:
@@ -492,6 +506,8 @@ def run_fix(job_id, slot, s=None):
     while True:
         job = load_state()["jobs"][job_id]
         h, probs = read_handoff(job)
+        if job.get("login_failed"):         # no pass can run until someone logs in again
+            break
         if late:
             code, sid, _ = run_fixer(job, s, slot, WRAPUP.format(**v), resume=sid, timeout_s=float(s["wrapup_min"]) * 60)
             job = load_state()["jobs"][job_id]
@@ -509,7 +525,8 @@ def run_fix(job_id, slot, s=None):
     changed = sorted(k for k, v2 in links_before.items() if links_after.get(k) not in (None, v2))
     result = {"exit": code, "session_id": sid, "handoff": h is not None, "problems": probs, "commits": int(commits or 0),
               "head": _git(clone, "rev-parse", "HEAD"), "uncommitted": dirty.splitlines()[:50],
-              "linked_files_changed": changed, "finished": _now(), "late": bool(late)}
+              "linked_files_changed": changed, "finished": _now(), "late": bool(late),
+              "login_failed": bool(load_state()["jobs"][job_id].get("login_failed"))}
     write_json(os.path.join(jd, "result.json"), result)
     qc_sandbox.cleanup(jd)
     set_job(job_id, state="finished", session_id=sid, result=result)
@@ -598,6 +615,15 @@ def after_fix(job_id, s, log=log):
     job = load_state()["jobs"][job_id]
     game, rnd = job["game"], int(job["round"])
     res = job.get("result") or {}
+    if res.get("login_failed"):
+        set_game(game, stage="failed", job=job_id)
+        event("fix_failed", game, rnd, job=job_id, exit=res.get("exit"), login_failed=True,
+              note="the Claude login reached its limit mid-job (the fixer's passes failed to authenticate); nothing of "
+                   "the job was applied. Log in again (/login or `claude auth login`), keep what the clone has "
+                   "uncommitted (commit it on the job's branch and fetch the branch into the main repository: a resumed "
+                   "job starts from the branch as the main repository has it), then `capture qc fix deny %s --note ...` "
+                   "resumes its session" % job_id)
+        return "failed"
     h, probs = read_handoff(job)
     if h is None:
         set_game(game, stage="failed", job=job_id)
@@ -650,7 +676,10 @@ INSTALLED_FILES = ("install.py", "install_enhanced.py", "mods.lock.json", "setti
 
 
 def installed_changes(files):
-    return [f for f in files if any(d in "/" + f for d in INSTALLED_DIRS) or os.path.basename(f) in INSTALLED_FILES]
+    # session jobs (lua/jobs/) are read from the repository each session (Cyberpunk's staged into its
+    # exchange folder by the adapter): a merge reaches them without an install
+    return [f for f in files if "/lua/jobs/" not in "/" + f
+            and (any(d in "/" + f for d in INSTALLED_DIRS) or os.path.basename(f) in INSTALLED_FILES)]
 
 
 def merged(job_id, sha, auto, note=""):

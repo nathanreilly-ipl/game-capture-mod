@@ -448,7 +448,10 @@ when a fix matters. **On `install_changed`:** the merged scripts or install step
 install only by `capture install <game>` (`--only scripts` for scripts): ask the capture pool first
 (RDR2 and GTA V instances hard-link the installed game's big files). **On `fix_failed`,
 `fix_round_failed`, `fix_nothing`, `fix_touched_installed_game`, `fix_host_error`:** read the job's
-folder (`out/qc/fix/jobs/<job>/`), fix the cause; `capture qc fix round <game>` runs a failed round
+folder (`out/qc/fix/jobs/<job>/`), fix the cause; a `fix_failed` with `login_failed` (the Claude login
+reached its limit: every agent stops, reviewers too) needs Nathan's `/login`, then the job's
+uncommitted work committed on its branch in the slot's clone and the branch fetched into the main
+repository (a resumed job starts from it), then `deny` with a note resumes it (2026-12-04); `capture qc fix round <game>` runs a failed round
 job again, `deny` sends a fix back, `release`/`hold` decide whether the fixers take the game again.
 
 **On `review_failed`:** read `feedback/agent_stderr.log` and the last `agent_output*.json`; fix the
