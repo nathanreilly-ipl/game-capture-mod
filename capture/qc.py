@@ -854,6 +854,10 @@ def pending_events():
 
 
 def mark_done(path, note=""):
+    if not os.path.isabs(path) and not os.path.exists(path):
+        path = os.path.join(EVENTS, os.path.basename(path))     # a bare event name: the events folder's
+    if not os.path.exists(path):
+        raise SystemExit("no such event: %s" % path)
     with open(path + ".done", "w", encoding="utf-8") as f:
         f.write((note or _now()) + "\n")
 
