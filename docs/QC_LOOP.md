@@ -183,6 +183,10 @@ CPUs below 64 only). A game goes round this loop, one job at a time (Nathan, 202
 3. **Round job.** No agent: in the slot's clone at the merge commit, the fixed round's takes again
    (the hand-off's `round_plan`: which to retake, which to reuse, settings), then `tools/qc_round.py`
    builds round N+1; the host pushes its tag and queues it for the reviewers (`fix_round_queued`).
+   A take that fails is taken once more before the round job gives up (`fix_round_failed`);
+   `capture qc fix round <game>` runs it again in the same job's queue, keeping the takes already
+   done there (Cyberpunk round 7, 2026-12-04: one clip failed on the game's first start, after five
+   takes and three hours).
 4. The reviewers review round N+1; once reviewed, the game can have its next fix job.
 
 **Order:** a free slot takes a round job first, then a denied fix, then the game whose latest review
