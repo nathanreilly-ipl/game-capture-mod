@@ -1067,3 +1067,85 @@ exec function cm_envtime( seq : int, hour : float )
 	if ( hour < 0 ) DisableFakeEnvTime(); else ForceFakeEnvTime( hour );
 	CmOk( seq );
 }
+
+// The game's swarm lairs (birds: CFlyingCrittersLairEntityScript; witcher3-041, pigeons that came
+// onto the docks' quay between two clip frames). Every lair ticked registers itself here (its own
+// OnTick, wrapped); cm_lairs lists those within radius of a point with their groups (count of
+// birds, state, centre) and, with disable 1, despawns their birds at once and switches them off
+// (with disable 2 switches them on again). While cmLairLog is on (cm_lairs ... log 1) every change
+// of a listed lair's groups is logged as "b|<lair>|..." lines, so a probe sees when birds come.
+@addField(CR4Game) var cmLairs : array< CFlyingCrittersLairEntityScript >;
+@addField(CR4Game) var cmLairLog : bool;
+@addField(CR4Game) var cmLairOff : bool;
+@addField(CR4Game) var cmLairOffAt : Vector;
+@addField(CR4Game) var cmLairOffR : float;
+@addField(CFlyingCrittersLairEntityScript) var cmSig : string;
+@addField(CFlyingCrittersLairEntityScript) var cmActive : bool;
+
+@addMethod(CR4Game) function CmLairSet( logOn : bool, disable : int, at : Vector, radius : float )
+{
+	cmLairLog = logOn;
+	if ( disable == 1 )
+	{
+		cmLairOff = true;
+		cmLairOffAt = at;
+		cmLairOffR = radius;
+	}
+	else if ( disable == 2 ) cmLairOff = false;
+}
+
+@addMethod(CR4Game) function CmLairSeen( lair : CFlyingCrittersLairEntityScript )
+{
+	if ( !cmLairs.Contains( lair ) ) cmLairs.PushBack( lair );
+}
+
+function CmLairGroups( lair : CFlyingCrittersLairEntityScript, scriptInput : CFlyingSwarmScriptInput ) : string
+{
+	var i : int;
+	var s : string;
+	s = "groups=" + scriptInput.groupList.Size();
+	for ( i = 0; i < scriptInput.groupList.Size(); i += 1 )
+	{
+		s += " [" + scriptInput.groupList[ i ].boidCount + " " + NameToString( scriptInput.groupList[ i ].currentGroupState )
+			+ " " + CmV( scriptInput.groupList[ i ].groupCenter ) + "]";
+	}
+	return s;
+}
+
+@wrapMethod(CFlyingCrittersLairEntityScript) function OnTick( scriptInput : CFlyingSwarmScriptInput, active : Bool, deltaTime : float )
+{
+	var sig : string;
+	theGame.CmLairSeen( this );
+	if ( theGame.cmLairOff && VecDistance( GetWorldPosition(), theGame.cmLairOffAt ) <= theGame.cmLairOffR )
+	{
+		RequestAllGroupsInstantDespawn();
+	}
+	wrappedMethod( scriptInput, active, deltaTime );
+	cmActive = active;
+	sig = "active=" + CmB( active ) + " " + CmLairGroups( this, scriptInput );
+	if ( sig != cmSig )
+	{
+		cmSig = sig;
+		if ( theGame.cmLairLog ) CmLine( "b|" + CmV( GetWorldPosition() ) + "|t=" + CmF( EngineTimeToFloat( theGame.GetEngineTime() ), 4 )
+			+ " " + sig );
+	}
+}
+
+exec function cm_lairs( seq : int, x : float, y : float, z : float, radius : float, optional disable : int, optional logon : int )
+{
+	var i, n : int;
+	var lair : CFlyingCrittersLairEntityScript;
+	if ( CmNoWorld( seq ) ) return;
+	theGame.CmLairSet( logon == 1, disable, Vector( x, y, z ), radius );
+	for ( i = 0; i < theGame.cmLairs.Size(); i += 1 )
+	{
+		lair = theGame.cmLairs[ i ];
+		if ( !lair ) continue;
+		if ( VecDistance( lair.GetWorldPosition(), Vector( x, y, z ) ) > radius ) continue;
+		n += 1;
+		if ( disable == 1 ) lair.RequestAllGroupsInstantDespawn();
+		CmLine( "d|" + seq + "|pos=" + CmV( lair.GetWorldPosition() ) + " limit=" + lair.spawnLimit + " " + lair.cmSig
+			+ " name=" + lair.GetReadableName() );
+	}
+	CmOk( seq, "n=" + n + " known=" + theGame.cmLairs.Size() + " off=" + CmB( theGame.cmLairOff ) );
+}

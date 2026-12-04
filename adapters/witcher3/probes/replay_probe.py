@@ -29,6 +29,10 @@ def main():
     ap.add_argument("--bones", type=float, default=0.0,
                     help="metres: at every clip frame, the head and hand bones of the people within this of the rig's "
                          "centre into bones.jsonl (cm_bones; probes/bone_probe.py reads it with --take)")
+    ap.add_argument("--lairs", type=float, default=0.0,
+                    help="metres: the bird lairs (cm_lairs) within this of the rig's centre, listed with their groups at "
+                         "the start and at every clip frame into lairs.jsonl (witcher3-041)")
+    ap.add_argument("--lairs-off", action="store_true", help="with --lairs: their birds despawned and kept off for the take")
     ap.add_argument("--tag", default=time.strftime("%Y%m%d_%H%M%S"))
     a = ap.parse_args()
     settings = {}
@@ -53,7 +57,16 @@ def main():
     bones_log = open(os.path.join(out, "bones.jsonl"), "w")
     centre = [sum(sh["pos"][k] for st in shots["steps"] for sh in st["shots"]) /
               sum(1 for st in shots["steps"] for sh in st["shots"]) for k in range(3)]
+    lairs_log = open(os.path.join(out, "lairs.jsonl"), "w")
+
+    def lairs(frame, disable=0):
+        if a.lairs:
+            r = ad.sess.cmd("lairs", float(centre[0]), float(centre[1]), float(centre[2]), a.lairs, disable, 1, timeout=20)
+            lairs_log.write(json.dumps({"frame": frame, "text": r.text, "lairs": r.data}) + "\n")
+            lairs_log.flush()
+            print("lairs at", frame, r.text, *r.data, sep="\n  ")
     try:
+        lairs("start", 1 if a.lairs_off else 2)
         ad.hide_subject(True)
         first = shots["steps"][0]["shots"][0]
         ad.begin_frozen(first)
@@ -66,6 +79,7 @@ def main():
                     r = ad.advance(1.0 / fps)
                     steps_log.write(json.dumps(dict(r, to_frame=st["frame"])) + "\n")
             prev = st["frame"]
+            lairs(st["frame"])
             if a.bones:
                 r = ad.sess.cmd("bones", float(centre[0]), float(centre[1]), float(centre[2]), a.bones, timeout=20)
                 bones_log.write(json.dumps({"frame": st["frame"], "people": r.data}) + "\n")
@@ -83,6 +97,7 @@ def main():
         log.close()
         steps_log.close()
         bones_log.close()
+        lairs_log.close()
         ad.hide_subject(False)
     json.dump({"settings": settings, "shots": a.shots, "last_frame": a.last_frame, "location": a.location},
               open(os.path.join(out, "replay.json"), "w"), indent=1)
