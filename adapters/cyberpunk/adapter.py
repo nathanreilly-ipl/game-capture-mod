@@ -219,7 +219,7 @@ DEFAULTS = {"settle": 120, "first_settle": 240, "clock_settle": 240, "park_depth
             "render_size": [2560, 1440], "output_size": [2560, 1440], "render_vfov": 76.0,
             "weather": "24h_weather_sunny", "devices_off_m": 60.0,
             "lock_exposure": "meter", "meter_views": 7, "accumulate": 8, "accumulate_gap": 4, "hold_clock": True, "clock_scale": 0.0002, "lock_white_point": True,
-            "bloom": False}
+            "bloom": False, "restir_gi": False, "settle_far": 420, "far_m": 0.5, "far_deg": 15.0}
 
 
 def _rz(deg):
@@ -264,6 +264,7 @@ class CyberpunkAdapter(Adapter):
         self.last_size = None
         self.applied = None        # what settings.apply answered when the session opened
         self._pose_asked = None    # (pos, right, fwd, up, vfov) of the last pose set
+        self._jumped = True        # the camera went far (far_m, far_deg) since the last shot (settle_far)
         self._stood = None         # where the player stood before it was parked
         self._last_scale = None    # the crop scale of the last frame finished
         self.devices = None        # what the last "devices off" answered
@@ -335,6 +336,8 @@ class CyberpunkAdapter(Adapter):
             opts = dict(self.settings.get("engine_options") or {})
             if not self.settings.get("bloom", True):
                 opts.setdefault("Developer/FeatureToggles Bloom", False)
+            if not self.settings.get("restir_gi", True):
+                opts.setdefault("Editor/ReSTIRGI Enable", False)
             for name, value in opts.items():
                 cat, key = name.split(" ", 1)
                 if isinstance(value, bool):
@@ -554,8 +557,16 @@ class CyberpunkAdapter(Adapter):
         vals = [float(v) for v in list(np.asarray(pos, float) - self._pose_fix) + list(right) + list(fwd) + list(up)] + [float(vfov)]
         vals[-1] = float(self.settings["render_vfov"])   # the camera stays wide; _finish cuts the shot out
         self.sess.cmd("pose", " ".join("%.7f" % v for v in vals))
-        self._pose_asked = (np.asarray(pos, float), np.asarray(right, float), np.asarray(fwd, float), np.asarray(up, float),
-                            float(vfov))
+        new = (np.asarray(pos, float), np.asarray(right, float), np.asarray(fwd, float), np.asarray(up, float), float(vfov))
+        if self._pose_asked is not None and self._jumped is False:
+            # a camera far from the one before: the path tracer's light near it takes longer to settle (capture)
+            old = self._pose_asked
+            cosang = float(np.clip(np.dot(old[2], new[2]) / (np.linalg.norm(old[2]) * np.linalg.norm(new[2])), -1.0, 1.0))
+            self._jumped = bool(np.linalg.norm(new[0] - old[0]) > float(self.settings.get("far_m") or 0.5)
+                                or math.degrees(math.acos(cosang)) > float(self.settings.get("far_deg") or 15.0))
+        elif self._pose_asked is None:
+            self._jumped = True
+        self._pose_asked = new
 
     def view(self, pos, fwd, up, vfov_deg, path):
         """One picture from a pose. The world is held for it (see the module notes) unless the
@@ -693,7 +704,12 @@ class CyberpunkAdapter(Adapter):
 
     def capture(self, path, settle):
         self._shot_since_pose = True
-        r = self.sess.cmd("shoot", int(settle or self.settings["settle"]), "shot", timeout=120)
+        settle = int(settle or self.settings["settle"])
+        far = bool(self._jumped)
+        if far:
+            settle = max(settle, int(self.settings.get("settle_far") or 0))
+        self._jumped = False
+        r = self.sess.cmd("shoot", settle, "shot", timeout=180)
         more = []
         for i in range(max(1, int(self.settings.get("accumulate") or 1)) - 1):
             x = self.sess.cmd("shoot", int(self.settings.get("accumulate_gap") or 4), "shot%d" % (i + 2), timeout=120)
@@ -703,7 +719,7 @@ class CyberpunkAdapter(Adapter):
         scale, rendered = self._finish(self._file(r["file"]), path, self._pose_asked[4])
         self.last_size = [int(v) for v in self.settings["output_size"]]
         info = {"width": self.last_size[0], "height": self.last_size[1], "rendered_size": rendered,
-                "crop_scale": round(scale, 6), "health": {"problems": self._problems(r)}}
+                "crop_scale": round(scale, 6), "settle_frames": settle, "health": {"problems": self._problems(r)}}
         for k in ("rendered_pos", "rendered_fwd", "rendered_up", "rendered_fov", "sim_time", "player"):
             if k in r:
                 info[k] = r[k]
