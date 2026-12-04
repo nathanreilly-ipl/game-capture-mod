@@ -152,7 +152,11 @@ def paste(win, text, hold_s=0.03):
     if not exe:
         raise RuntimeError("no xclip or xsel on this machine: pasting into the game needs one (%s host setup)" % proton.CLI)
     args = [exe, "-selection", "clipboard", "-i"] if exe.rstrip("/").endswith("xclip") else [exe, "--clipboard", "--input"]
-    subprocess.run(args, input=text.encode("utf-8"), env=proton.x_env(), timeout=15, check=True)
+    # xclip stays in the background to serve the clipboard: its output to /dev/null, or it holds its
+    # caller's pipes open and a caller reading them (subprocess's capture_output, an agent's shell
+    # tool) waits until something else takes the clipboard (the QC fixers' check, 2026-12-04)
+    subprocess.run(args, input=text.encode("utf-8"), env=proton.x_env(), timeout=15, check=True,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     h = "%.3f" % max(0.0, hold_s)
     _xdo("keydown", "Control_L", "sleep", h, "keydown", "v", "sleep", h, "keyup", "v", "sleep", h, "keyup", "Control_L")
     time.sleep(hold_s)

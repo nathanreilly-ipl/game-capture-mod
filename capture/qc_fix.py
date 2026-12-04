@@ -974,12 +974,16 @@ def check(game, slot=0, start=False, ask_claude=True, s=None):
                                          os.path.expanduser("~"), str(os.getppid())], env, clone=clone, job_dir=jd, rw=rw, ro=ro,
                                         cache=os.path.join(FIX, "cache", game))
     inner["PYTHONPATH"] = clone
-    r = subprocess.run(argv, env=inner, capture_output=True, text=True, timeout=3600)
+    # output to a file, not a pipe: what the probe started (the game) outlives it and could hold a pipe open
+    plog = os.path.join(jd, "handoff", "check.log")
+    with open(plog, "wb") as f:
+        subprocess.run(argv, env=inner, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, timeout=3600)
+    text = open(plog, encoding="utf-8", errors="replace").read()
     res = {}
-    for line in r.stdout.splitlines():
+    for line in text.splitlines():
         if line.startswith("RESULT "):
             res = json.loads(line[7:])
-    out = {"probe ran": (bool(res), (r.stdout + r.stderr).strip()[-1500:] if not res else "")}
+    out = {"probe ran": (bool(res), text.strip()[-1500:] if not res else "")}
     for k, v in res.items():
         if k in ("subject_state", "screen", "error"):
             out[k] = (True, v)
