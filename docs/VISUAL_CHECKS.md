@@ -242,6 +242,11 @@ the lock (2026-11-24/25, fixed cameras 00 and 16):
   That looks like light added in the scene (voxel GI or ambient light still settling while the
   world runs during the steps), which the eye's adaptation hid before the lock. Open (CoreWeave,
   with the KCD look).
+A moving camera's brightness drift over a clip is told from exposure by capturing its poses of two
+clip frames at one held instant, in interleaved order (`adapters/witcher3/probes/view_hold_probe.py`):
+if the held poses show the same fall, it is the view, not the exposure. The Witcher 3, Novigrad Docks,
+2026-12-04 (witcher3-038): poses of clip frames 4 and 12 read 88.38 -> 85.75 held against
+88.90 -> 85.89 in the take, repeats within 0.003: the view.
 
 **B3. An exposure lock with a floor.** Cyberpunk's forced exposure stops at about 61-64 whatever
 the value, so places that auto-exposure makes darker come out 9-14 levels too bright (Kabuki,
@@ -368,6 +373,10 @@ With him hidden but solid no walker came closer than 1.05 m and two walked aroun
 one walked straight through his spot (0.13 m); 8 trials, a direction rather than a number (PC
 session, 2026-11-24). Kingdom Come: Deliverance hides the player, turns off his physics and uses the
 developers' invisibility command: both walkers in the trials went straight through his spot.
+A reaction is a stop with the person facing the spot; `adapters/witcher3/probes/still_snap_probe.py`
+counts them over steps. The Witcher 3 (Novigrad Docks, 2026-12-04, witcher3-043): none with the player
+a ghost in 150 steps (14 people within 12 m), none with him shown and broadcasting in 300 steps (5
+within 12 m); the finding was two walkers giving way to each other.
 
 **E5. Level of detail switching.** Tree shapes, far geometry or a billboard pop between detail
 levels from clip frame to clip frame.
