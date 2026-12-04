@@ -164,6 +164,17 @@ gameplay invisibility already keeps the reaction from firing is not known (count
 reaction tasks saw nothing even with the player visible in free play: the reaction runs natively). The
 save the game loads at the docks has the player on his horse: the horse is hidden and a ghost with him
 (CmGhostMount) and stands at the spot.
+Walkers near the spot (QC round 9, witcher3-043, probes/still_snap_probe.py: the round's docks take's
+step pose and 1/30 s steps with the camera turning, people followed by handle, 2026-12-04). As for a
+take (ghost, broadcast off), 150 steps: 14 people within 12 m of the spot, none turned to face it
+(fewest degrees between a person's facing and the spot: 18-152, the lowest by walkers whose path
+pointed there), one walker stopped 4.8 m away for 1.4 s while turning away from it (59 to 98 degrees).
+As a positive control, the player shown (not a ghost) and the broadcast on, 300 steps: 5 people within
+12 m, none stopped within 20 m or turned to him. So the probe does not see the game's reaction to the
+player at all at these steps; the round's stop (n:2, 9.4 m, facing 97 degrees off the spot, halted
+0.30 m from another walker crossing its path, who slowed too, then walking round him) is two
+walkers giving way. Walkers crossing at 0.30 m centre to centre without slowing happen in either
+run (the game's own: people pass through each other, witcher3-039/042).
 
 Frames. ReShade (dxgi.dll beside the exe) and our capture add-on; since the script cannot write
 the add-on's request file, the adapter asks for each frame itself (adapters/common/frames.py),
@@ -194,7 +205,12 @@ of its neighbours.
 
 Exposure. Does not re-adapt between views of the held world (tools/exposure_check.py, Novigrad
 docks, noon, 2026-11-23): one view reads 54.44 of 255 after itself, 54.02 just after the bright
-sky and 54.35 after the dark ground, and 54.36-54.39 later. No lock.
+sky and 54.35 after the dark ground, and 54.36-54.39 later. No lock. A moving camera's brightness
+over a clip is its view (QC rounds 6-9, witcher3-038): the round-9 docks take's moving-camera poses of
+clip frames 4, 12 and 30 captured at one held instant, interleaved twice (probes/view_hold_probe.py,
+2026-12-04) read 88.38 / 85.75 / 85.92 (repeats within 0.003), the take 88.90 / 85.89 / 86.96: the
+same fall from 4 to 12 (0.970 held, 0.966 in the take) with no game time passing; camera 00 at 86.46
+and 86.45 for its shots of frames 4 and 12.
 
 DLSS 5. The install default: OptiScaler's DLSS 5 fork as winmm.dll beside the exe, hooked into the
 game's Streamline 2.14 and DLSS 4.5 (OptiScaler.log: "DLSS-NR composition ... model 2560x1440").
