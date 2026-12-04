@@ -169,6 +169,7 @@ exec function cm_park( seq : int, x : float, y : float, z : float )
 	thePlayer.SetVisibility( false );
 	thePlayer.SetGameplayVisibility( false );
 	thePlayer.EnableCharacterCollisions( false );
+	thePlayer.EnableBroadcastPresence( false );     // people stop, look at and comment on him (witcher3-043)
 	CmGhostMount( true );
 	thePlayer.TeleportWithRotation( Vector( x, y, z ), thePlayer.GetWorldRotation() );
 	CmOk( seq );
@@ -179,6 +180,7 @@ exec function cm_unpark( seq : int, x : float, y : float, z : float, yaw : float
 	if ( CmNoWorld( seq ) ) return;
 	thePlayer.EnableCharacterCollisions( true );
 	thePlayer.SetGameplayVisibility( true );
+	thePlayer.EnableBroadcastPresence( true );
 	CmGhostMount( false );
 	thePlayer.TeleportWithRotation( Vector( x, y, z ), EulerAngles( 0, yaw, 0 ) );
 	theGame.ReleaseNoSaveLockByName( "CaptureModPark" );
@@ -1258,4 +1260,19 @@ exec function cm_birds( seq : int, x : float, y : float, z : float, radius : flo
 		CmLine( "d|" + seq + "|pos=" + CmV( m.GetWorldPosition() ) + " " + m.CmBirdsText() );
 	}
 	CmOk( seq, "managers=" + n + " held=" + CmB( theGame.cmBirdsHeld ) + " blocked=" + theGame.cmBirdsBlocked );
+}
+
+// The player's presence: he broadcasts the reaction events PlayerPresenceAction (10 m) and
+// PlayerPresenceActionFar (20 m) all the time (the game's player.ws, EnableBroadcastPresence), on which
+// people stop, look at him and comment ("reaction_to_geralt": 20% of them, for 6 s; humanReactionParams.ws,
+// CAINpcReactionStopAndComment); whether the ghost (cm_park) already keeps them from it is not known. cm_park
+// switches it off for a take, cm_unpark
+// on (QC round 8, witcher3-043: a woman walking past the hidden player's spot looked at him for 1 s).
+// cm_presence: on 1/0 by hand (a probe's).
+exec function cm_presence( seq : int, on : int )
+{
+	if ( CmNoWorld( seq ) ) return;
+	if ( on == 1 ) thePlayer.EnableBroadcastPresence( true );
+	else if ( on == 0 ) thePlayer.EnableBroadcastPresence( false );
+	CmOk( seq, "on=" + on );
 }

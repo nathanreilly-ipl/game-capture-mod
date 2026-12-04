@@ -118,6 +118,21 @@ with): roughness 3.85 -> 3.82 (moving camera), 0.278 -> 0.288 (camera 00), 0.47 
 other walkers); first_step_ratio 2.29 -> 2.31, 1.16 -> 1.19, 0.84 -> 1.11; exposure_drift 0.979 ->
 0.978, 0.9989 -> 0.9971, 0.9989 -> 0.9987; no pops. A vertical field of view of 179 degrees crashed the
 game (2026-12-04).
+Birds. The game's birds on quays and roofs (pigeons, crows, seagulls, sparrows) come from bird managers
+(CBirdsManager, the game's scripts/game/gameplay/animals/birdsManager.ws): a manager spawns its birds at
+its spawn points only while it is OUT of the rendered camera's view and within its range (80 m at the
+docks), despawns them when out of view and farther, and a bird flown off is destroyed out of view 50 m
+from the camera; its timers run on game time. In a take they ran during the steps while the camera turned
+round, so a manager dropped out of view and its birds appeared at once in the other cameras (QC round 8,
+witcher3-041: three or four pigeons on the docks' quay in camera 00 between clip frames 10 and 11). So
+while our freeze holds the world (cm_freeze to cm_unfreeze: a whole take) no bird is spawned, despawned or
+destroyed by the camera's view (cm_freeze sets the hold; cm_birds counts); the birds there stay and live,
+and still fly off when someone walks into their area. Round 8's docks clip replayed for 15 clip frames
+(probes/replay_probe.py --birds 80, Novigrad Docks, 2026-12-04): without the hold the quay's pigeons
+appeared at clip frame 2 in camera 00 in one replay, and in another a manager 75 m out spawned 4 birds at
+clip frame 15; with it the five managers in reach kept 0/6/0/6/4 birds through all 15 clip frames (one
+spawn held back). The flying swarms (CFlyingCrittersLairEntityScript: gulls over the water, 40 m and more
+out) are left as they are: their groups fly on, nothing spawns at a step (cm_lairs logs them).
 
 Player. Hidden (his items and a horse he rides with him) and, for a take, parked where he stands
 as a ghost: not seen by people (SetGameplayVisibility) and without character collisions, his
@@ -138,6 +153,17 @@ within 5 cm of each other and the group walking with bodies inside each other fo
 (npc_tracks overlaps: 188 pairs under 0.5 m against none), four of them jumping 0.2-0.35 m on the
 first step. Most likely the game spawning people where the player cannot see them, which then
 includes the rig: the ghost at the rig stays the default.
+The player also broadcasts the game's reaction events PlayerPresenceAction (10 m) and ...Far (20 m) all
+the time (player.ws, EnableBroadcastPresence); on them people stop, look at him and comment (20% of them,
+for 6 s: CAINpcReactionStopAndComment). Since 2026-12-04 cm_park switches the broadcast off for a take and
+cm_unpark on again (QC round 8, witcher3-043: a woman walking past the hidden player's spot looked towards
+him through 1 s). NOT shown to matter: at Novigrad Docks, the ghost parked and the world stepped 4 x 10 s
+with the broadcast on and 4 x 10 s off (probes/presence_probe.py), 1 of 18 walkers stopped dead within
+10 m with it on, 0 of 20 with it off; too few to tell from people's own stops, and whether the ghost's
+gameplay invisibility already keeps the reaction from firing is not known (counters on the game's script
+reaction tasks saw nothing even with the player visible in free play: the reaction runs natively). The
+save the game loads at the docks has the player on his horse: the horse is hidden and a ghost with him
+(CmGhostMount) and stands at the spot.
 
 Frames. ReShade (dxgi.dll beside the exe) and our capture add-on; since the script cannot write
 the add-on's request file, the adapter asks for each frame itself (adapters/common/frames.py),
