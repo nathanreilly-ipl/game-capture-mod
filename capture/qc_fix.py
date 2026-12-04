@@ -717,14 +717,35 @@ def run_round(job_id, slot, s=None):
         over = (plan.get("settings") or {})
         sets.update(over.get("*") or {})
         sets.update(over.get(e["take"]) or {})
-        jid, state, new = q.submit(game, t["location"], t["rig_source"], sets, force=True)
+        # run again (`capture qc fix round`): a take already done in this job's queue was made from the same
+        # merge commit (the job id is a digest of its settings, the round included), so it is kept
+        jid, state, new = q.submit(game, t["location"], t["rig_source"], sets)
+        if state == "done":
+            res = read_json(os.path.join(queue_root, "done", jid + ".json")).get("result") or {}
+            if not os.path.isdir(res.get("take_dir") or ""):
+                state = None
+        if state not in ("done", "pending"):    # failed, or claimed by a run that was stopped: again
+            jid, state, new = q.submit(game, t["location"], t["rig_source"], sets, force=True)
         submitted.append(jid)
     set_job(job_id, round_job={"next_round": nxt, "commit": head, "submitted": submitted, "reuse": reuse, "started": _now()})
     env = dict(os.environ, CAPTURE_OUT=qc_sandbox.real_out(), CAPTURE_INSTANCE=str(s["instance"]),
                CAPTURE_DISPLAY=":%d" % (int(s["display_base"]) + int(slot)), PYTHONPATH=clone, PYTHONUNBUFFERED="1",
                CAMRIGS_REPO=camrigs_repo())     # the takes' rigs come from the camera-rig repository
     t0 = time.time()
-    while os.listdir(os.path.join(queue_root, "pending")) and time.time() - t0 < float(s["round_timeout_h"]) * 3600:
+    retried = set()
+    while time.time() - t0 < float(s["round_timeout_h"]) * 3600:
+        if not os.listdir(os.path.join(queue_root, "pending")):
+            # a take that failed is taken once more before the round fails: a game that did not come up on
+            # its first start (Cyberpunk round 7, 2026-12-04: no loader heartbeat) fails one take of hours' work
+            again = [jid for jid in submitted if jid not in retried
+                     and os.path.exists(os.path.join(queue_root, "failed", jid + ".json"))]
+            if not again:
+                break
+            for jid in again:
+                log("take %s failed; once more" % jid)
+                q.retry(jid)
+                retried.add(jid)
+            continue
         r = subprocess.run([_uv(), "run", "--quiet", "--project", clone, "python", "-m", "capture", "--queue", queue_root,
                             "worker", "--game", game, "--once"], cwd=clone, env=env)
         log("worker exit %d" % r.returncode)
