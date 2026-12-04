@@ -20,8 +20,9 @@ track:
 - pop: appearing or vanishing between the first and last clip frame more than EDGE_M inside the
   reach of the obstacle list (the take's cameras' reach around the rig centre + 6 m, as the take loop
   asks for); at the edge it is someone walking in or out, listed in events but not flagged;
-- player: coming within 2 m of the hidden player's parked spot (take.json subject_position), and
-  how its path bends there: people must not react to the player (step aside, stop, turn);
+- player: coming within 2 m of the hidden player's parked spot (take.json subject_position), in 3D from
+  the body's vertical extent (since 2026-12-04: a person on a walkway 33 m above it was flagged at 0.49 m),
+  and how its path bends there: people must not react to the player (step aside, stop, turn);
 - overlap: two people (or animals) whose centres stand under OVERLAP_M apart in a clip frame, bodies
   inside each other (The Witcher 3's crowd spawned stacked with the player parked away, QC round 6);
   every such pair and frame is listed in overlaps.
@@ -281,7 +282,12 @@ def analyse(take, fps=None):
                           "frames": sorted({o["frame"] for o in overlaps if "%s:%s" % key in o["tracks"]})})
         near = None
         if player:
-            d = np.linalg.norm(c[:, :2] - np.asarray(player[:2], float), axis=1)
+            # in 3D from the body's vertical extent (its centre +- half height): a person standing where the player
+            # stands is at 0 height, one on a walkway 33 m above the parked player is not near it (cyberpunk-051)
+            pl = np.asarray(player, float)
+            hz = np.array([float((p[1].get("half") or [0.3, 0.3, 0.9])[2]) for p in pts])
+            dz = np.maximum(0.0, np.abs(c[:, 2] - pl[2]) - hz) if len(pl) > 2 else np.zeros(len(c))
+            d = np.hypot(np.linalg.norm(c[:, :2] - pl[:2], axis=1), dz)
             near = round(float(d.min()), 2)
             if d.min() < 2.0:
                 flags.append({"flag": "player", "frame": fr[int(np.argmin(d))], "closest_m": near})

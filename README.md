@@ -1033,6 +1033,10 @@ PC's bundle>` (50 steps, then nothing to do), the saves copied in, one start and
 - **Settle.** 120 frames per shot: after a cut the path-traced picture keeps changing for about
   that long (captures 40 frames apart differ by 3.7, 1.9, 1.5, 1.2 levels of 255, then 1.0 to 1.3
   for good; `probes/converge_probe.py`). 1.5 s per shot at 85 frames/s in the Badlands, more in the city.
+  After a far camera jump (over 0.5 m or 15 degrees) a shot waits 420 frames, with ReSTIR GI off
+  (2026-12-04, QC cyberpunk-049): the light near the camera settles over about 600 frames, not 120
+  (`probes/first_step_probe.py`; docs/VISUAL_CHECKS.md D1). Such shots take about 15 s instead of 7;
+  the fixer estimated a 30-clip-frame ST-DM clip at about 27 min instead of 11 (not measured over a take yet).
 - **Exposure.** Auto-exposure adapts to every view, so along the first near sweep the whole frame's
   brightness went up and down. A take is now locked to the exposure of its first shot through the
   engine option `Rendering/ForcedExposureAvgLum` (found by bisection; adapter setting

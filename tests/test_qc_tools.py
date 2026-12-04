@@ -34,6 +34,7 @@ def main():
             things.append(thing(6, "human", 0.0, -7.6 + 0.05 * (f - 10)))  # walks in at the reach's edge (7.85 m)
         things.append(thing(7, "human", -3.0, -3.0))                     # two standing inside each other
         things.append(thing(8, "human", -3.1, -3.0))
+        things.append(thing(9, "human", 10.4, 3.5 - 0.05 * f, 30.0))     # on a walkway 30 m above the player's spot
         rows.append({"frame": f, "instant": 100 + f / 30.0, "things": things})
     with open(os.path.join(take, "npc_tracks.jsonl"), "w") as fh:
         fh.write("\n".join(json.dumps(r) for r in rows) + "\n")
@@ -45,9 +46,9 @@ def main():
         {"name": "t%03d_near_temporal_16_000" % f, "pos": [0.6, -1.5, 0.9], "fwd": [0.0, -1.0, 0.0], "vfov_deg": 60}]}
         for f in range(1, 31)]}, open(os.path.join(take, "shots.json"), "w"))
     rep = npc_tracks.analyse(take)
-    assert rep["tracks"] == 8, rep["tracks"]      # linked by position (ids are not trusted): one track each
+    assert rep["tracks"] == 9, rep["tracks"]      # linked by position (ids are not trusted): one track each
     starts = {1: (0.05, 0.0), 2: (5.0, 5.0), 3: (-5.0, 0.0), 4: (10.05, 0.0), 5: (-10.0, 10.0), 6: (0.0, -7.6),
-              7: (-3.0, -3.0), 8: (-3.1, -3.0)}
+              7: (-3.0, -3.0), 8: (-3.1, -3.0), 9: (10.4, 3.45)}
     by = {}
     for tr in rep["by_track"]:
         x, y = tr["path"][0]
@@ -57,6 +58,7 @@ def main():
     assert "teleport" in by[2], by
     assert "pop" in by[3], by
     assert {"stop", "player"} <= by[4], by
+    assert "player" not in by[9], by              # passing right over the player's spot, 30 m up
     assert "lift" in by[5], by
     assert by[7] == {"overlap"} and by[8] == {"overlap"}, by
     assert len(rep["overlaps"]) == 30, len(rep["overlaps"])     # the one pair, every clip frame
