@@ -3,7 +3,8 @@ settings changed: the same cameras at the same world poses and clip frames, for 
 measurement where the rig provider (the camera-rig repository) is not at hand.
 
     uv run --project . python -m adapters.cyberpunk.probes.replay_take <take dir> [--label NAME]
-        [--set key=value ...]   (adapter settings, JSON values)   [--last-frame N]
+        [--set key=value ...]   (adapter settings, JSON values)   [--attr key=value ...]   (adapter attributes
+        the take loop reads, e.g. preroll_wait_s=30)   [--last-frame N]
 
 Writes out/takes/replay/<location>/<stamp>_<label>/ (raw frames, capture_log.jsonl, steps.jsonl,
 npc_tracks.jsonl, shots.json, take.json); tools/temporal_flicker.py and tools/npc_tracks.py read it.
@@ -26,6 +27,7 @@ def main(argv):
     ap.add_argument("--label", default="replay")
     ap.add_argument("--set", action="append", default=[])
     ap.add_argument("--last-frame", type=int, default=0)
+    ap.add_argument("--attr", action="append", default=[], help="an adapter attribute the take loop reads, e.g. preroll_wait_s=30")
     a = ap.parse_args(argv)
     tk = json.load(open(os.path.join(a.take, "take.json")))
     shots = json.load(open(os.path.join(a.take, "shots.json")))
@@ -51,6 +53,10 @@ def main(argv):
     job = {"id": "replay-" + a.label, "location": loc, "settings": settings,
            "rig": dict(tk.get("rig_source") or {}, replayed_from=a.take)}
     ad = CyberpunkAdapter(settings["adapter"])
+    for kv in a.attr:
+        k, v = kv.split("=", 1)
+        setattr(ad, k, json.loads(v))
+        settings.setdefault("replay_attrs", {})[k] = json.loads(v)
     ad.ensure_ready(restart=False)
     ad.open()
     try:
