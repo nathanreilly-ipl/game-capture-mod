@@ -337,6 +337,12 @@ def agent_command(s, session_id=None, resume=None):
     return cmd
 
 
+def camrigs_repo():
+    """The camera-rig repository's checkout: the main repository's submodule (a slot's clone, made with
+    `git clone --shared`, has the submodule's folder empty)."""
+    return os.path.join(REPO, "third_party", "gamecapture-camera-rigs-huixin")
+
+
 def _sandbox_paths(job, s):
     """(rw, ro) real paths the fixer of this job sees besides its own."""
     from .host import instances
@@ -348,9 +354,8 @@ def _sandbox_paths(job, s):
         ro.append(notes)
     for t in source_takes(game, rnd):
         ro.append(t)
-    rigs = os.path.join(REPO, "third_party", "gamecapture-camera-rigs-huixin")
-    if os.path.isdir(rigs):
-        ro.append(rigs)
+    if os.path.isdir(camrigs_repo()):
+        ro.append(camrigs_repo())
     return rw, [p for p in ro if os.path.exists(p)]
 
 
@@ -376,7 +381,7 @@ def run_fixer(job, s, slot, text, resume=None, timeout_s=None):
     cmd = agent_command(s, session_id=session_id, resume=resume)
     env = dict(os.environ, QC_GAME=job["game"], QC_ROUND=str(job["round"]), QC_JOB=job["id"],
                CAPTURE_INSTANCE=str(s["instance"]), CAPTURE_DISPLAY=":%d" % (int(s["display_base"]) + int(slot)),
-               CAMRIGS_REPO=os.path.join(REPO, "third_party", "gamecapture-camera-rigs-huixin"))
+               CAMRIGS_REPO=camrigs_repo())
     rw, ro = _sandbox_paths(job, s)
     argv, inner = qc_sandbox.wrap_fixer(cmd, env, clone=clone_dir(slot), job_dir=jd, rw=rw, ro=ro,
                                         cache=os.path.join(FIX, "cache", job["game"]))
@@ -716,7 +721,8 @@ def run_round(job_id, slot, s=None):
         submitted.append(jid)
     set_job(job_id, round_job={"next_round": nxt, "commit": head, "submitted": submitted, "reuse": reuse, "started": _now()})
     env = dict(os.environ, CAPTURE_OUT=qc_sandbox.real_out(), CAPTURE_INSTANCE=str(s["instance"]),
-               CAPTURE_DISPLAY=":%d" % (int(s["display_base"]) + int(slot)), PYTHONPATH=clone, PYTHONUNBUFFERED="1")
+               CAPTURE_DISPLAY=":%d" % (int(s["display_base"]) + int(slot)), PYTHONPATH=clone, PYTHONUNBUFFERED="1",
+               CAMRIGS_REPO=camrigs_repo())     # the takes' rigs come from the camera-rig repository
     t0 = time.time()
     while os.listdir(os.path.join(queue_root, "pending")) and time.time() - t0 < float(s["round_timeout_h"]) * 3600:
         r = subprocess.run([_uv(), "run", "--quiet", "--project", clone, "python", "-m", "capture", "--queue", queue_root,
