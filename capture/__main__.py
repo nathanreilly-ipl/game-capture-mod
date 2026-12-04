@@ -16,6 +16,7 @@ Windows, ./capture.sh <command> on Linux).
     package    package a captured take (the worker does this itself)
     sheets     render sheets for a captured take
     qc         the QC loop: reviewer agents (watch), the QC site (site), the findings ledger (docs/QC_LOOP.md)
+    deliver    an accepted capture to the STDM Data Hub's Game captures page (a multirig delivery on S3)
 """
 import argparse
 import json
@@ -578,6 +579,9 @@ def main(argv=None):
     s.add_argument("take")
     s.add_argument("--out")
     s.set_defaults(fn=lambda a: make_sheets(a.take, a.out))
+
+    from . import deliver
+    deliver.add_parser(sub)
 
     s = sub.add_parser("qc", help="the QC loop's reviewing side (docs/QC_LOOP.md)")
     qs = s.add_subparsers(dest="qc_cmd", required=True)

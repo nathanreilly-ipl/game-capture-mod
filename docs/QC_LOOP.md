@@ -462,8 +462,10 @@ line when a review suggests retake or drop. `capture_review_failed`: read
 `out/qc/captures/<game>/<capture>/run.log`, `prep.log` and `review/agent_stderr.log`, fix the cause,
 `capture qc captures queue <game> <capture> --redo`. `capture_decided`: a retake or a drop is the
 pool's to act on (`capture qc captures decisions`); if the pool session is not running, act on it
-with its commands and mark it `handled`. `capture_promoted`: a new open finding; for a held game the
-master session fixes it, otherwise the fixers take it.
+with its commands and mark it `handled`. An accept is the master session's: `capture deliver <game>
+<capture> --upload` ships it to the STDM Data Hub (README, "Accepted captures on the STDM Data Hub"),
+then a mail to `kelvin.cai@cw-eu/frontdesk` names the batch prefix and the hash for publishing.
+`capture_promoted`: a new open finding; for a held game the master session fixes it, otherwise the fixers take it.
 
 **Rules:**
 - Commits and pushes of loop work (fixes, tools, the prompt, this document) are part of the loop

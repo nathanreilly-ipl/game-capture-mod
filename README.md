@@ -490,6 +490,26 @@ process-host add qc-review --cwd ~/projects/game-capture-mod --run-dir ~/project
 `tests/test_qc.py` runs the loop and its ledger with a stand-in reviewer; `tests/test_qc_site.py`
 the site. Rounds reviewed on Windows before (over S3) were imported with `capture qc import`.
 
+### Accepted captures on the STDM Data Hub
+
+Accepted captures go to the STDM Data Hub's "Game captures" page (Nathan, 2026-12-04, at Kelvin's
+request; synthetic.faux.place/sites/_general/stdm_data_hub, set `ue_multirig_beta_game_captures`)
+as multirig deliveries, the format the hub's other ST-DM sets ship in (MyProjectSynthetic's
+multirig-ship skill, section 1): `capture/deliver.py` writes multirig's plan from the take's rig and
+runs that repository's own `layout_multirig.py` and `ship_multirig.py` (read from its git objects at a
+pinned commit) on the take's package. The hub's publisher (`kelvin.cai@cw-eu/frontdesk` on claude-mail)
+publishes from `s3://data-synthetic-eu/multirig_ue_beta/<owner>/<batch>/`.
+
+```bash
+./capture.sh deliver rdr2 <capture id>             # lay out, verify, tar: nothing uploaded
+./capture.sh deliver rdr2 <capture id> --upload    # an accepted capture to the hub's prefix
+./capture.sh deliver rdr2 <capture id> --test --upload   # any capture, under _test/ only
+```
+
+First RDR2 multirig take (Saint Denis, 120 clip frames, the near ring: 75 cameras), 2026-12-04: every
+camera verified against the plan (poses within 3e-13 cm, 1.2e-6 degrees), a 2.69 GB tar, previews
+single + STDM mosaic + spatial mosaic, no depth previews (a game capture has no depth), 18 s.
+
 ## Adding a game
 
 `AGENTS.md` is the full workflow (what a capture must be, what a finished game provides, the
