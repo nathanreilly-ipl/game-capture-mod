@@ -352,8 +352,10 @@ deliverables).
    `out/qc/captures/<game>/<capture>/prep/` (at low priority): `temporal_flicker` over every camera
    filmed over time, `sweep_flicker --camera` per sweep, `qc_evidence`, `npc_tracks`, and
    `summary.json` with the numbers the review starts from (the roughest cameras, every pop, blip and
-   brightness step, each sweep's worst poses, the NPC events). RDR2's first capture (11,180 shots, 66
-   cameras over 120 clip frames, 12 sweeps): measured on its first review (below).
+   brightness step, each sweep's worst poses, the NPC events). RDR2's first capture (Saint Denis,
+   2026-12-04: 11,180 shots, 65 cameras over 120 clip frames, 10 sweeps) took 834 s, about 14 minutes
+   on one core of the QC host's node; it is kept, so a review asked again (`queue --redo`) starts at
+   once.
 3. **Reviewed.** A sandboxed agent (`capture_model`, Sonnet; the reviewers' sandbox with the take
    read-only beside `prep/`; prompt `docs/qc/capture_reviewer.md`, whose category definitions are the
    round reviewer's word for word) writes `review/spots.json`: at most 10 spots ranked by what would
