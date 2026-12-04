@@ -14,7 +14,10 @@ and then it should get automatically updated with QC tags based on my verdict"):
 whose capture review did not suggest a drop (or that Nathan accepted), in one hub batch, game_captures. Each
 carries a QC tag (qc_tag: pending / accepted / retake / dropped, with the review's suggestion) in its combo json
 and in <hash>.qc.json beside it; when Nathan's verdict changes, the watch uploads the new <hash>.qc.json and
-<prefix>/game_captures/qc_status.json (every shipped capture's tag), which the publisher reads.
+<prefix>/game_captures/qc_status.json (every shipped capture's tag). The hub's viewer reads none of these: a row
+changes only when the publisher publishes it again (publisher, 2026-12-04), so every change is queued
+(out/deliver/game_captures/hub_queue.json: add, replace with the new tag, withdraw for a drop or a retake) and
+mailed to the publisher (claude-mail, PUBLISHER) as one list at most once an hour.
 
 The contract (MyProjectSynthetic .claude/skills/multirig-ship, section 1): per capture, under
 <prefix>/<batch>/<hash>/, <hash>.tar (one uncompressed tar of delivery/, every member a regular file),
@@ -103,6 +106,9 @@ def _s3(ship):
     class S3(ship.S3):
         def __init__(self, endpoint):
             self.endpoint, self.client = endpoint, None
+
+        def _cli(self, args):
+            return subprocess.run([AWS] + args + ["--endpoint-url", self.endpoint], capture_output=True, text=True)
 
         def upload(self, path, bucket, key):
             r = self._cli(["s3", "cp", path, "s3://%s/%s" % (bucket, key), "--only-show-errors",
@@ -302,13 +308,26 @@ def deliver(take_dir, batch, test=False, upload=False, decision=None, qc=None):
     return out
 
 
+def _bin(name, *fallbacks):
+    """A program by name, or at a known place: process-host runs start with a short PATH."""
+    import shutil as _sh
+    for c in (_sh.which(name),) + fallbacks:
+        if c and os.path.exists(os.path.expanduser(c)):
+            return os.path.expanduser(c)
+    return name
+
+
+AWS = _bin("aws", "/usr/local/bin/aws")
+MAIL = _bin("claude-mail", "~/.local/bin/claude-mail")
+
+
 def put_json(obj, url):
     """'' or the error: a small JSON object to s3://bucket/key, with the bucket's storage class."""
     fd, p = tempfile.mkstemp(suffix=".json")
     with os.fdopen(fd, "w") as fh:
         json.dump(obj, fh, indent=1)
     try:
-        r = subprocess.run(["aws", "s3", "cp", p, url, "--only-show-errors", "--storage-class", STORAGE_CLASS,
+        r = subprocess.run([AWS, "s3", "cp", p, url, "--only-show-errors", "--storage-class", STORAGE_CLASS,
                             "--content-type", "application/json", "--endpoint-url", ENDPOINT],
                            capture_output=True, text=True)
         return "" if r.returncode == 0 else r.stderr.strip()[:300]
@@ -320,6 +339,9 @@ def put_json(obj, url):
 BATCH = "game_captures"        # every capture of every game in one hub batch (a capture keeps its hash)
 STATUS = {"accept": "accepted", "retake": "retake", "drop": "dropped", None: "pending"}
 RETRY_S = 3600                 # a failed ship is tried again after an hour
+PUBLISHER = os.environ.get("CAPTURE_HUB_PUBLISHER") or "kelvin.cai@cw-eu/frontdesk"   # claude-mail address
+MAIL_S = 3600                  # the publisher hears of changes at most once an hour, as one list
+SHOWN = ("pending", "accepted")  # statuses a row is shown with; dropped and retake rows are withdrawn (publisher, 2026-12-04)
 
 
 def qc_tag(game, cid, e):
@@ -338,13 +360,13 @@ def qc_tag(game, cid, e):
 
 def wanted(e):
     """Whether a capture goes to the hub: reviewed, and not fully rejected (the review suggested a drop and
-    Nathan did not accept it, or Nathan dropped it before it shipped)."""
+    Nathan did not accept it, or Nathan dropped it or had it retaken before it shipped)."""
     rv, act = e.get("review") or {}, (e.get("decision") or {}).get("action")
     if rv.get("state") != "reviewed":
         return False
     if act == "accept":
         return True
-    return rv.get("suggest") != "drop" and act != "drop"
+    return rv.get("suggest") != "drop" and act not in ("drop", "retake")
 
 
 def index(prefix=PREFIX):
@@ -385,12 +407,20 @@ def sync(upload=True, log=print):
                          "qc_status": tag["status"], "qc_verdict": tag["verdict"]} if out.get("shipped") else
                         {"failed": out.get("reason"), "failed_at": time.time(), "attempts": int(d.get("attempts") or 0) + 1})
                 log("%s: %s" % (cid, "shipped %s" % out["hash"] if out.get("shipped") else "NOT shipped: %s" % out.get("reason")))
+                if out.get("shipped"):
+                    queue(out["hash"], "add", cid, tag)
                 changed += 1
             elif (d.get("qc_status"), d.get("qc_verdict")) != (tag["status"], tag["verdict"]):
                 if not upload:
                     log("%s: would retag %s -> %s" % (cid, d.get("qc_status"), tag["status"]))
                     continue
-                err = put_json(tag, "%s/%s/%s.qc.json" % (d["prefix"], d["hash"], d["hash"]))
+                cj = os.path.join(ROOT, BATCH, "combos", d["hash"] + ".json")
+                c = json.load(open(cj))
+                c["qc"] = tag
+                with open(cj, "w") as fh:
+                    json.dump(c, fh, indent=1)
+                err = (put_json(c, "%s/%s/%s.combo.json" % (d["prefix"], d["hash"], d["hash"]))
+                       or put_json(tag, "%s/%s/%s.qc.json" % (d["prefix"], d["hash"], d["hash"])))
                 if err:
                     log("%s: QC tag not uploaded: %s" % (cid, err))
                     continue
@@ -398,11 +428,77 @@ def sync(upload=True, log=print):
                     led["captures"][cid]["delivery"].update(qc_status=tag["status"], qc_verdict=tag["verdict"],
                                                             qc_at=time.strftime("%Y-%m-%dT%H:%M:%S"))
                 log("%s: QC tag %s -> %s" % (cid, d.get("qc_status"), tag["status"]))
+                queue(d["hash"], "replace" if tag["status"] in SHOWN else "withdraw", cid, tag)
                 changed += 1
     if changed and upload:
         err = put_json(index(), "%s/%s/qc_status.json" % (PREFIX, BATCH))
         log("qc_status.json: %s" % (err or "uploaded"))
+    if upload:
+        notify(log)
     return changed
+
+
+# --- telling the hub's publisher -----------------------------------------------------------------------------
+def _queue_path():
+    return os.path.join(ROOT, BATCH, "hub_queue.json")
+
+
+def _load_queue():
+    p = _queue_path()
+    return json.load(open(p)) if os.path.exists(p) else {"items": {}, "last_mail": 0, "mails": []}
+
+
+def _save_queue(q):
+    os.makedirs(os.path.dirname(_queue_path()), exist_ok=True)
+    tmp = _queue_path() + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump(q, fh, indent=1)
+    os.replace(tmp, _queue_path())
+
+
+def queue(h, action, cid, tag):
+    """A change the publisher has not heard of: add (shipped), replace (its QC tag changed, the row stays) or
+    withdraw (dropped, or retaken: the retake is a new capture, a new hash). An add not announced yet stays an
+    add with the new tag, and goes away if withdrawn before the publisher heard of it."""
+    q = _load_queue()
+    prev = q["items"].get(h)
+    if prev and prev["action"] == "add":
+        if action == "withdraw":
+            q["items"].pop(h)
+            _save_queue(q)
+            return
+        action = "add"
+    q["items"][h] = {"action": action, "capture": cid, "game": tag["game"], "location": tag["location"],
+                     "status": tag["status"], "at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    _save_queue(q)
+
+
+def notify(log=print, force=False):
+    """Mail the publisher the queued changes as one list, at most once every MAIL_S (claude-mail)."""
+    q = _load_queue()
+    if not q["items"] or (not force and time.time() - float(q.get("last_mail") or 0) < MAIL_S):
+        return False
+    lines = ["Game captures for the STDM Data Hub's Game captures page (set %s), sent by capture_mod's qc-deliver"
+             % SET, "prefix %s/%s/  (each <hash>/: tar, combo.json, previews, qc.json)" % (PREFIX, BATCH), ""]
+    for act, what in (("add", "publish (new)"), ("replace", "replace (its QC tag changed; the combo json is rewritten)"),
+                      ("withdraw", "withdraw (Nathan dropped it or had it retaken)")):
+        hs = sorted((h, it) for h, it in q["items"].items() if it["action"] == act)
+        if hs:
+            lines.append("%s: %d" % (what, len(hs)))
+            lines += ["  %s  %s  %s  %s" % (h, it["status"], it["game"], it["location"]) for h, it in hs]
+            lines.append("")
+    lines.append("Every shipped capture with its QC tag: %s/%s/qc_status.json. QC status: pending = no verdict from "
+                 "Nathan yet, accepted = his verdict. Replies to nathan.reilly@coreweave/qc-master." % (PREFIX, BATCH))
+    r = subprocess.run([MAIL, "send", PUBLISHER, "-s", "Game captures: %d change(s) to publish" % len(q["items"]),
+                        "-m", "\n".join(lines)], capture_output=True, text=True)
+    if r.returncode != 0:
+        log("mail to %s failed: %s" % (PUBLISHER, (r.stderr or r.stdout).strip()[:300]))
+        return False
+    q["mails"] = (q.get("mails") or [])[-50:] + [{"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "items": q["items"]}]
+    q["items"], q["last_mail"] = {}, time.time()
+    _save_queue(q)
+    log("mailed %s: %d change(s)" % (PUBLISHER, len(q["mails"][-1]["items"])))
+    return True
 
 
 def watch(interval=120):
