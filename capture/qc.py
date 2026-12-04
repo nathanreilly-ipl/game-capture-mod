@@ -14,6 +14,7 @@ every finding kept in a per-game ledger across rounds. Game-agnostic: nothing he
     capture qc events [--done FILE ...]                      what the master session has still to handle
     capture qc import                                        earlier rounds (out/qc_out, out/qc_in) into out/qc
     capture qc sandbox-check                                 proves the reviewers' sandbox on this node
+    capture qc captures list|queue|review|decide|promote|decisions ...   capture QC (capture/qc_captures.py)
     capture qc enqueue | pull | push | status | config | prompt
 
 A game is in one state at a time: queued (its round is here, waiting for a reviewer), reviewing,
@@ -46,9 +47,9 @@ HUMAN = os.path.join(SITE, "human")
 STATE = os.path.join(ROOT, "state.json")
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROMPT = os.path.join(REPO, "docs", "qc", "reviewer.md")
-# the reviewer's prompt per kind of review: "round" reviews a QC round for faults in the pipeline. A
-# "capture" kind (a production take pinned to a round, reviewed to accept or reject it, with a short
-# ranked list of flagged spots) is designed for but not built (BACKLOG, "Capture QC").
+# the reviewer's prompt per kind of review: "round" reviews a QC round for faults in the pipeline; a
+# production capture's review (a short ranked list of spots for Nathan to look at first) is
+# capture/qc_captures.py's, with its own prompt (docs/qc/capture_reviewer.md)
 PROMPTS = {"round": PROMPT}
 CATEGORIES = ["geometry_continuity", "geometry_accuracy", "lighting_continuity", "lighting_accuracy",
               "npc_continuity", "npc_accuracy",

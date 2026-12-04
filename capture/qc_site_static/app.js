@@ -3,7 +3,7 @@
 "use strict";
 const CATS = ["geometry_continuity", "geometry_accuracy", "lighting_continuity", "lighting_accuracy",
               "npc_continuity", "npc_accuracy", "plausibility"];
-const S = { index: null, game: null, round: null, view: null, mainKey: null };
+const S = { index: null, game: null, round: null, view: null, mainKey: null, capture: null, cview: null };
 
 function el(tag, attrs, ...kids) {
   const e = document.createElement(tag);
@@ -18,6 +18,8 @@ function el(tag, attrs, ...kids) {
     e.append(c instanceof Node ? c : document.createTextNode(String(c)));
   return e;
 }
+// replaceChildren with el()'s rules: arrays flattened, null/undefined/false left out
+const put = (parent, ...kids) => parent.replaceChildren(...kids.flat(3).filter(c => c !== null && c !== undefined && c !== false));
 const fmt = (v, d = 3) => (v === null || v === undefined) ? "" : (typeof v === "number" ? +v.toFixed(d) : String(v));
 async function api(path, opts) {
   const r = await fetch(path, Object.assign({ credentials: "same-origin" }, opts || {}));
@@ -86,10 +88,11 @@ function changes(d) {
 }
 
 // --- navigation -------------------------------------------------------------------------------
-function setHash() { location.hash = S.game ? `${S.game}/${S.round || ""}` : ""; }
+function setHash() { location.hash = S.game ? `${S.game}/${S.capture ? "c:" + S.capture : (S.round || "")}` : ""; }
 function fromHash() {
   const [g, r] = decodeURIComponent(location.hash.slice(1)).split("/");
-  return { game: g || null, round: r ? parseInt(r, 10) : null };
+  if (r && r.startsWith("c:")) return { game: g || null, round: null, capture: r.slice(2) };
+  return { game: g || null, round: r ? parseInt(r, 10) : null, capture: null };
 }
 async function refreshIndex() {
   try {
@@ -105,6 +108,12 @@ async function refreshIndex() {
   renderTabs();
   renderRounds();
   const g = games.find(x => x.game === S.game);
+  if (g && !S.round && !S.capture && h.capture && h.game === S.game) return openCapture(h.capture);
+  if (g && S.capture) {
+    const c = (g.captures || []).find(x => x.id === S.capture);
+    if (c && S.cview && JSON.stringify(c) !== S.cKey) await openCapture(S.capture, true);
+    return;
+  }
   if (g && !S.round) {
     const want = g.rounds.find(r => r.round === h.round) || g.rounds[g.rounds.length - 1];
     if (want) return openRound(want.round);
@@ -118,7 +127,7 @@ function renderTabs() {
   const t = document.getElementById("tabs");
   t.replaceChildren(...S.index.games.map(g => el("button", {
     class: g.game === S.game ? "on" : "", text: g.title,
-    onclick: () => { S.game = g.game; S.round = null; S.view = null; setHash(); renderTabs(); renderRounds(); refreshIndex(); }
+    onclick: () => { S.game = g.game; S.round = null; S.view = null; S.capture = null; S.cview = null; setHash(); renderTabs(); renderRounds(); refreshIndex(); }
   })));
 }
 function renderRounds() {
@@ -126,9 +135,9 @@ function renderRounds() {
   const g = (S.index.games || []).find(x => x.game === S.game);
   if (!g) { nav.replaceChildren(el("p", { class: "muted pad", text: "No rounds yet." })); return; }
   const led = g.ledger || {};
-  nav.replaceChildren(
+  put(nav,
     el("div", { class: "section-title", text: "Rounds" }),
-    ...[...g.rounds].reverse().map(r => el("button", { class: "rnd" + (r.round === S.round ? " on" : ""),
+    ...[...g.rounds].reverse().map(r => el("button", { class: "rnd" + (r.round === S.round && !S.capture ? " on" : ""),
       onclick: () => openRound(r.round) },
       el("div", { class: "top" }, el("strong", { text: "Round " + r.round }), el("span", { class: "chip " + r.state.replace(" ", "-"), text: r.state })),
       el("div", { class: "counts", text: `${r.takes} takes · findings ${r.findings["3"] || 0}/${r.findings["2"] || 0}/${r.findings["1"] || 0}` +
@@ -136,10 +145,17 @@ function renderRounds() {
     el("div", { class: "section-title", text: "Ledger" }),
     el("div", { class: "meta", style: "padding:0 8px" }, `open ${led.open || 0} · unknown ${led.unknown || 0} · gone ${led.gone || 0} · done ${led.done || 0}`),
     el("div", { class: "section-title", text: "Captures" }),
-    el("div", { class: "meta", style: "padding:0 8px" }, "Capture QC (production takes pinned to a round, accepted or rejected) is planned: BACKLOG.")
+    (g.captures || []).length ? (g.captures || []).map(c => el("button", { class: "rnd" + (c.id === S.capture ? " on" : ""),
+      onclick: () => openCapture(c.id) },
+      el("div", { class: "top" }, el("strong", { text: c.title }),
+        el("span", { class: "chip " + (c.decision ? "d-" + c.decision : c.review || ""), text: c.decision ? c.decision + (c.handled ? "" : " *") : (c.review || "") })),
+      el("div", { class: "counts", text: [(c.finished || "").slice(0, 16).replace("T", " "), c.suggest && "suggests " + c.suggest,
+        c.review === "reviewed" ? c.spots + " spots" : null].filter(Boolean).join(" · ") })))
+      : el("div", { class: "meta", style: "padding:0 8px" }, "No captures of this game yet.")
   );
 }
 async function openRound(rnd, keepMain) {
+  S.capture = null; S.cview = null;
   S.round = rnd;
   setHash();
   renderRounds();
@@ -161,7 +177,7 @@ function renderMain(v) {
   const m = v.manifest || {};
   const main = document.getElementById("round");
   main.scrollTop = 0;
-  main.replaceChildren(
+  put(main,
     el("h2", {}, `${v.title} — round ${v.round} `, el("span", { class: "chip " + v.state.replace(" ", "-"), text: v.state })),
     el("div", { class: "meta", text: [m.commit && "commit " + m.commit, m.created_on, v.takes.length + " takes"].filter(Boolean).join(" · ") }),
     m.changes_since_last_round ? el("div", { class: "card" }, el("h4", { text: "Changes since the last round" }), el("div", { class: "prose", text: m.changes_since_last_round })) : null,
@@ -389,9 +405,202 @@ async function submit() {
   }
 }
 
+// --- a capture (capture QC: capture/qc_captures.py) ---------------------------------------------
+async function capPost(body) {
+  return api("/api/capture", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(Object.assign({ game: S.game, capture: S.capture }, body)) });
+}
+async function openCapture(cid, keepMain) {
+  S.capture = cid; S.round = null; S.view = null;
+  setHash();
+  renderRounds();
+  let v;
+  try { v = await api(`/api/capture?game=${encodeURIComponent(S.game)}&capture=${encodeURIComponent(cid)}`); }
+  catch (e) { document.getElementById("round").replaceChildren(el("p", { class: "pad msg err", text: e.message })); return; }
+  S.cview = v;
+  const g = (S.index.games || []).find(x => x.game === S.game);
+  S.cKey = JSON.stringify(((g && g.captures) || []).find(x => x.id === cid) || {});
+  if (!keepMain || S.mainKey !== "c:" + cid + ":" + !!v.summary) { renderCapture(v); S.mainKey = "c:" + cid + ":" + !!v.summary; }
+  renderCaptureReview(v);
+}
+function capFrameViewer(v) {
+  const sel = el("select", {}, v.cameras.map(([c, n]) => el("option", { value: c, text: `${c} (${n})` })));
+  const slider = el("input", { type: "range", min: 0, max: 0, value: 0 });
+  const label = el("span", { class: "meta" });
+  const pic = el("img", { alt: "frame" });
+  let list = [];
+  const show = () => {
+    const f = list[+slider.value];
+    if (!f) return;
+    pic.src = f.url;
+    label.textContent = `${f.name} · clip frame ${f.frame}` + (f.world_time_s !== undefined && f.world_time_s !== null ? ` · world ${fmt(f.world_time_s, 4)} s` : "") +
+      `  (${+slider.value + 1}/${list.length})`;
+    pic.onclick = () => zoom(f.url, null, list.map(x => ({ url: x.url, cap: `${x.name} · clip frame ${x.frame}` })));
+  };
+  const load = async (cam, frame) => {
+    sel.value = cam;
+    try { list = await api(`/api/capture/frames?game=${encodeURIComponent(S.game)}&capture=${encodeURIComponent(S.capture)}&camera=${encodeURIComponent(cam)}`); }
+    catch (e) { label.textContent = e.message; return; }
+    slider.max = Math.max(0, list.length - 1);
+    const at = frame ? list.findIndex(f => f.frame === frame) : 0;
+    slider.value = Math.max(0, at); show();
+  };
+  sel.onchange = () => load(sel.value);
+  slider.oninput = show;
+  const step = d => { slider.value = Math.min(+slider.max, Math.max(0, +slider.value + d)); show(); };
+  const first = (v.cameras.find(([c]) => c.startsWith("near_temporal")) || v.cameras[0] || [null])[0];
+  if (first) load(first);
+  S.showFrame = (cam, frame) => { load(cam, frame); pic.scrollIntoView({ behavior: "smooth", block: "center" }); };
+  return el("div", { class: "viewer" }, el("div", { class: "row" }, sel, el("button", { class: "link", text: "◀", onclick: () => step(-1) }),
+    slider, el("button", { class: "link", text: "▶", onclick: () => step(1) }), label), pic);
+}
+function capVideo(v) {
+  if (!v.videos.length) return null;
+  const sel = el("select", {}, v.videos.map(x => el("option", { value: x.url, text: x.camera })));
+  const vid = el("video", { controls: true, muted: true, loop: true, preload: "metadata", playsinline: true, src: v.videos[0].url });
+  sel.onchange = () => { vid.src = sel.value; };
+  return el("div", { class: "viewer" }, el("div", { class: "row" }, el("span", { class: "meta", text: "Camera" }), sel), vid);
+}
+function capSummary(sm) {
+  if (!sm) return el("p", { class: "meta", text: "Not prepared yet: the tools run on the full capture before its review (minutes)." });
+  const t = sm.temporal || {};
+  const out = [el("div", { class: "meta", text: `${t.cameras || 0} cameras filmed over time · ${(sm.sweeps || []).length} sweeps · prepared in ${fmt(sm.seconds, 0)} s` })];
+  if ((t.roughest || []).length) out.push(el("table", {}, el("tr", {}, ["roughest cameras", "roughness", "pixels > 12", "worst clip frames"].map(h => el("th", { text: h }))),
+    t.roughest.map(m => el("tr", {}, el("td", { text: m.camera }), el("td", { class: "num", text: fmt(m.roughness) }),
+      el("td", { class: "num", text: m.share_over_12 == null ? "" : (m.share_over_12 * 100).toFixed(2) + "%" }),
+      el("td", { text: (m.worst || []).map(w => w.clip_frame).join(", ") })))));
+  const flagRows = [].concat(
+    (t.pops || []).map(p => [p.camera, "pops", (p.pops || []).map(x => x.clip_frame).join(", ")]),
+    (t.brightness_blips || []).map(p => [p.camera, "brightness blips", (p.blips || []).map(x => `${x.clip_frame} (${fmt(x.levels_off_median, 2)})`).join(", ")]),
+    (t.brightness_step_flags || []).map(p => [p.camera, "brightness steps", (p.flags || []).map(x => `→${x.to_clip_frame} (${fmt(x.levels, 2)})`).join(", ")]));
+  if (flagRows.length) out.push(el("details", {}, el("summary", { text: `Flags (${flagRows.length} cameras)` }),
+    el("table", {}, flagRows.map(r => el("tr", {}, r.map(x => el("td", { text: x })))))));
+  if ((sm.sweeps || []).length) out.push(el("table", {}, el("tr", {}, ["sweep", "poses", "roughness", "pixels > 12", "worst poses"].map(h => el("th", { text: h }))),
+    sm.sweeps.map(w => el("tr", {}, el("td", { text: w.camera }), el("td", { class: "num", text: fmt(w.frames, 0) }), el("td", { class: "num", text: fmt(w.roughness) }),
+      el("td", { class: "num", text: w.share_over_12 == null ? "" : (w.share_over_12 * 100).toFixed(2) + "%" }),
+      el("td", { text: (w.worst || []).map(x => x.pose).join(", ") })))));
+  if (sm.npc) out.push(el("details", {}, el("summary", { text: "People, animals, vehicles" }), el("pre", { text: JSON.stringify(sm.npc, null, 1).slice(0, 6000) })));
+  return out;
+}
+function renderCapture(v) {
+  const main = document.getElementById("round");
+  main.scrollTop = 0;
+  const loc = v.location || {};
+  put(main,
+    el("h2", {}, `${v.title} — ${loc.title || loc.id || v.id} `, el("span", { class: "chip " + ((v.review || {}).state || ""), text: (v.review || {}).state || "" })),
+    el("div", { class: "meta", text: [v.id, v.commit && "made with " + v.commit, v.finished && "finished " + v.finished.slice(0, 16).replace("T", " "),
+      v.shots && v.shots + " shots", v.seconds && Math.round(v.seconds / 60) + " min", v.clip_frames && v.clip_frames + " clip frames",
+      v.clock && "clock " + v.clock, v.weather].filter(Boolean).join(" · ") }),
+    v.previews.length ? [el("h4", { text: "Previews" }), el("div", { class: "grid big" }, v.previews.map(x => el("figure", {},
+      el("video", { src: x.url, controls: true, muted: true, loop: true, preload: "metadata", playsinline: true }), el("figcaption", { text: x.name }))))] : null,
+    el("h4", { text: "Numbers from the full capture" }), capSummary(v.summary),
+    v.metric_images.length ? el("details", {}, el("summary", { text: `Maps (${v.metric_images.length})` }),
+      el("div", { class: "grid" }, gallery(v.metric_images.map(x => ({ url: x.url, cap: x.name }))))) : null,
+    el("h4", { text: "Frames" }), capFrameViewer(v),
+    el("h4", { text: "Camera videos" }), capVideo(v),
+    v.sheets.length ? [el("h4", { text: "Sheets" }), el("div", { class: "grid big" }, gallery(v.sheets.map(x => ({ url: x.url, cap: x.name }))))] : null,
+    v.npc_images.length ? [el("h4", { text: "People's tracks" }), el("div", { class: "grid big" }, gallery(v.npc_images.map(x => ({ url: x.url, cap: x.name }))))] : null,
+    v.evidence.length ? el("details", {}, el("summary", { text: `Evidence (${v.evidence.length} pictures)` }),
+      el("div", { class: "grid big" }, gallery(v.evidence.map(x => ({ url: x.url, cap: x.name }))))) : null,
+    Object.keys(v.evidence_text || {}).length ? Object.entries(v.evidence_text).map(([n, txt]) => el("details", {}, el("summary", { text: n }), el("pre", { text: txt || "" }))) : null,
+    v.review_images.length ? el("details", {}, el("summary", { text: `The reviewer's own pictures (${v.review_images.length})` }),
+      el("div", { class: "grid" }, gallery(v.review_images.map(x => ({ url: x.url, cap: x.name }))))) : null,
+    el("details", {}, el("summary", { text: "History" }), el("table", {}, (v.history || []).map(h => el("tr", {}, el("td", { text: (h.at || "").replace("T", " ") }),
+      el("td", { text: h.kind }), el("td", { text: [h.action, h.id, h.reason || h.note, h.by].filter(Boolean).join(" · ") })))))
+  );
+}
+function spotCard(sp, v) {
+  const promoted = (v.promoted || []).find(p => p.spot === sp.rank);
+  const msg = el("span", { class: "msg" });
+  const promote = async () => {
+    try { const r = await capPost({ do: "promote", spot: sp.rank }); await openCapture(S.capture, true); refreshIndex(); }
+    catch (e) { msg.className = "msg err"; msg.textContent = e.message; }
+  };
+  return el("div", { class: "finding" },
+    el("div", { class: "hd" }, el("span", { class: "id", text: "#" + sp.rank }),
+      el("span", { class: "chip sev-" + sp.severity, text: sp.severity }), el("span", { class: "chip c" + sp.confidence, text: "confidence " + sp.confidence }),
+      (sp.categories || []).map(c => el("span", { class: "chip", text: c.replace("_", " ") })),
+      sp.known ? el("span", { class: "chip", text: "known: " + sp.known }) : null),
+    el("div", { class: "meta" }, (sp.cameras || []).join(", "), (sp.clip_frames || []).length ? " · clip frames " + sp.clip_frames.join(", ") : "",
+      (sp.cameras || []).length ? [" ", el("button", { class: "link", text: "show frame", onclick: () => S.showFrame && S.showFrame(sp.cameras[0], (sp.clip_frames || [])[0]) })] : null),
+    el("div", { class: "what", text: sp.what || "" }),
+    sp.suspected_cause ? el("div", { class: "meta", text: "Suspected cause: " + sp.suspected_cause }) : null,
+    sp.evidence ? el("details", {}, el("summary", { class: "meta", text: "Evidence" }), el("div", { class: "meta", text: typeof sp.evidence === "string" ? sp.evidence : JSON.stringify(sp.evidence) })) : null,
+    el("div", { class: "ctl" }, promoted ? el("span", { class: "chip open", text: "in the findings ledger as " + promoted.id })
+      : el("button", { class: "v", text: "Promote to the game's findings", onclick: promote }), msg));
+}
+function decisionPanel(v) {
+  const dec = v.decision;
+  const reason = el("textarea", { placeholder: "Reason (needed for a retake or a drop)" });
+  const msg = el("span", { class: "msg" });
+  const go = async action => {
+    try { await capPost({ do: "decide", action, reason: reason.value }); await openCapture(S.capture, true); refreshIndex();
+      const m = document.getElementById("cap-msg"); if (m) { m.className = "msg ok"; m.textContent = action === "none" ? "Decision taken back." : "Decided: " + action + "."; } }
+    catch (e) { msg.className = "msg err"; msg.textContent = e.message; }
+  };
+  return el("div", { class: "form" },
+    el("strong", { text: "Your decision" }),
+    dec ? el("div", { class: "note" }, el("strong", { text: dec.action }), ` (${(dec.at || "").replace("T", " ")})` + (dec.reason ? ` — ${dec.reason}` : ""),
+      el("div", { class: "meta", text: dec.handled ? `acted on: ${dec.handled.note || ""} (${dec.handled.by})` : (dec.action === "accept" ? "" : "waiting for the pool to act on it") })) : null,
+    el("div", { class: "meta", text: "Accept: deliver it. Retake: capture this location again. Drop: demote the location; the pool finds another for its quota." }),
+    reason,
+    el("div", { class: "ctl" },
+      el("button", { class: "v agree" + (dec && dec.action === "accept" ? " on" : ""), text: "Accept", onclick: () => go("accept") }),
+      el("button", { class: "v unsure" + (dec && dec.action === "retake" ? " on" : ""), text: "Retake", onclick: () => go("retake") }),
+      el("button", { class: "v disagree" + (dec && dec.action === "drop" ? " on" : ""), text: "Drop", onclick: () => go("drop") }),
+      dec ? el("button", { class: "link", text: "take back", onclick: () => go("none") }) : null),
+    el("span", { class: "msg", id: "cap-msg" }), msg);
+}
+function capFindingForm(v) {
+  const cams = el("input", { type: "text", placeholder: "Cameras, e.g. near_temporal_00, near_moving" });
+  const frames = el("input", { type: "text", placeholder: "Clip frames, e.g. 12, 13" });
+  const conf = el("select", {}, [3, 2, 1].map(c => el("option", { value: c, text: "confidence " + c, selected: c === 2 || null })));
+  const what = el("textarea", { placeholder: "What is wrong (required)" });
+  const cats = CATS.map(c => el("label", {}, el("input", { type: "checkbox", value: c }), c.replace("_", " ")));
+  const msg = el("span", { class: "msg" });
+  const add = async () => {
+    const chosen = cats.map(l => l.querySelector("input")).filter(i => i.checked).map(i => i.value);
+    if (!what.value.trim() || !chosen.length) { msg.className = "msg err"; msg.textContent = "A description and at least one category are needed."; return; }
+    try {
+      const r = await capPost({ do: "promote", what: what.value.trim(), categories: chosen, confidence: +conf.value,
+        cameras: cams.value.split(",").map(s => s.trim()).filter(Boolean), clip_frames: frames.value.split(",").map(s => parseInt(s, 10)).filter(n => !isNaN(n)) });
+      await openCapture(S.capture, true); refreshIndex();
+      const m = document.getElementById("cap-msg"); if (m) { m.className = "msg ok"; m.textContent = "Added to the findings ledger as " + r.id + "."; }
+    } catch (e) { msg.className = "msg err"; msg.textContent = e.message; }
+  };
+  return el("details", { class: "form" }, el("summary", { text: "A finding of your own, into the game's findings ledger" }), cams, frames, conf,
+    el("div", { class: "cats" }, cats), what, el("div", {}, el("button", { class: "primary", text: "Add to the findings", onclick: add }), " ", msg));
+}
+function renderCaptureReview(v) {
+  const aside = document.getElementById("review");
+  const scroll = aside.scrollTop;
+  const r = v.review || {};
+  const again = async () => { try { await capPost({ do: "queue" }); await openCapture(S.capture, true); refreshIndex(); } catch (e) { alert(e.message); } };
+  const head = el("div", { class: "rv-head" },
+    el("div", {}, el("strong", { text: "Pre-sorted spots" }), " ", el("span", { class: "chip " + (r.state || ""), text: r.state || "not reviewed" }),
+      r.suggest ? [" ", el("span", { class: "chip s-" + r.suggest, text: "suggests " + r.suggest })] : null),
+    el("div", { class: "meta", text: r.state === "reviewed" ? `${(r.spots || []).length} spots · ${r.model || ""} · ${(r.finished_at || "").replace("T", " ")}` :
+      r.state === "running" ? "The review is running (the tools first, then the agent)." : r.state === "queued" ? "Waiting for a reviewer." :
+      r.state === "failed" ? "The review failed: " + (r.note || "") : "No review yet." }),
+    (r.state === "reviewed" || r.state === "failed") ? el("button", { class: "link", text: "review again", onclick: again }) : null);
+  const body = el("div", { class: "rv-body" });
+  if (r.summary) body.append(el("div", { class: "card prose", text: r.summary }));
+  body.append(...(r.spots || []).map(sp => spotCard(sp, v)));
+  if (r.coverage) body.append(el("details", {}, el("summary", { class: "meta", text: "What the reviewer looked at" }), el("div", { class: "meta prose", text: String(r.coverage) })));
+  const promotedOwn = (v.promoted || []).filter(p => p.spot === null || p.spot === undefined);
+  if (promotedOwn.length) body.append(el("h4", { text: "Your findings from this capture" }), el("ul", {}, promotedOwn.map(p => {
+    const e = v.ledger[p.id] || {};
+    return el("li", {}, el("strong", { text: p.id + ": " }), e.what || "", " ", el("span", { class: "chip " + (e.status || ""), text: e.status || "" }));
+  })));
+  body.append(el("h4", { text: "Decision" }), decisionPanel(v), capFindingForm(v));
+  aside.replaceChildren(head, body);
+  aside.scrollTop = scroll;
+}
+
 window.addEventListener("hashchange", () => {
   const h = fromHash();
-  if (h.game && h.game !== S.game) { S.game = h.game; S.round = null; refreshIndex(); }
+  if (h.game && h.game !== S.game) { S.game = h.game; S.round = null; S.capture = null; refreshIndex(); }
+  else if (h.capture && h.capture !== S.capture) openCapture(h.capture);
   else if (h.round && h.round !== S.round) openRound(h.round);
 });
 refreshIndex();

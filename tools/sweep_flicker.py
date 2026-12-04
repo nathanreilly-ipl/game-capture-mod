@@ -13,7 +13,10 @@ same place); flicker, which changes and changes back, does not. Reported per tak
 
 and a map of where it happens (mean over the sweep, x8).
 
-    uv run --project . python tools/sweep_flicker.py <take folder> [<take folder> ...] [--out DIR] [--warp]
+    uv run --project . python tools/sweep_flicker.py <take folder> [<take folder> ...] [--out DIR] [--warp] [--camera NAME]
+
+--camera: only that sweep's poses (a take with several sweeps, or cameras filmed over time beside it:
+the capture pool's multirig takes; capture/qc_captures.py runs it per sweep)
 
 --warp: each neighbour is first turned into this pose's view by the rotation between the two cameras
 (the homography K R_i R_j^T K^-1 from the take's shots.json), so the part of the change that is the
@@ -32,11 +35,15 @@ from take_frames import frame_file  # noqa: E402
 SIZE = (480, 270)
 
 
-def frames(take, with_names=False):
+def frames(take, with_names=False, camera=None):
+    """The accepted frames in log order; camera: only that camera's shots (t<frame>_<camera>_<index>),
+    for a take with several sweeps or with cameras filmed over time beside its sweep."""
     paths = []
     with open(os.path.join(take, "capture_log.jsonl"), encoding="utf-8") as f:
         for line in f:
             e = json.loads(line)
+            if camera and "_%s_" % camera not in "_%s" % e.get("name", ""):
+                continue
             path = frame_file(take, e["file"]) if e.get("accepted") else None
             if path:      # a QC round may send a subset of the poses: the measure is then over those
                 paths.append((path, e["name"]) if with_names else path)
@@ -66,8 +73,8 @@ def _warp(img, R_src, R_dst, vfov):
     return img.transform(img.size, Image.PERSPECTIVE, tuple(M.flatten()[:8]), Image.BILINEAR)
 
 
-def measure(take, warp=False):
-    named = frames(take, with_names=True)
+def measure(take, warp=False, camera=None):
+    named = frames(take, with_names=True, camera=camera)
     paths = [p for p, _ in named]
     if len(paths) < 3:
         raise SystemExit("%s: fewer than 3 accepted frames" % take)
@@ -110,10 +117,13 @@ def measure(take, warp=False):
 def main(argv):
     out = argv[argv.index("--out") + 1] if "--out" in argv else None
     warp = "--warp" in argv
-    takes = [a for i, a in enumerate(argv) if not a.startswith("--") and (i == 0 or argv[i - 1] != "--out")]
+    camera = argv[argv.index("--camera") + 1] if "--camera" in argv else None
+    takes = [a for i, a in enumerate(argv) if not a.startswith("--") and (i == 0 or argv[i - 1] not in ("--out", "--camera"))]
     results = []
     for t in takes:
-        r, heat = measure(t, warp)
+        r, heat = measure(t, warp, camera)
+        if camera:
+            r["camera"] = camera
         results.append(r)
         print(json.dumps(r))
         if out:

@@ -291,8 +291,13 @@ appears when `qc_round.py` writes it, findings when `report` writes them; the pa
   `out/qc_site/human/<game>/round-NN/<stamp>.json`, taken into the ledger at once (new findings get
   ids), and an event is written for the master session. A refused one is kept as `*.rejected` and
   the page says why.
-- **Captures:** each game's tab has a Captures place, for capture QC (BACKLOG): production takes
-  pinned to a round, accepted or rejected.
+- **Captures:** each game's tab lists its captures under the rounds (capture QC, below): the
+  review's state, its suggestion and Nathan's decision (`*`: the pool has not acted on it yet). A
+  capture's page has the preview mosaics, the numbers and maps from the full capture, every camera's
+  frames (served as JPEG from the take's raw frames), every camera's video, the sheets, the people's
+  tracks and the evidence; on the right the reviewer's ranked spots (each with "show frame" and
+  "promote to the game's findings"), the decision (accept, retake, drop, with a reason) and a form
+  for a finding of Nathan's own.
 
 ## Events
 
@@ -302,35 +307,79 @@ note), and from the fixers (`review: "fix"`, with the job): `fix_ready` (waits f
 session: files, why, summary), `fix_merged` (merged by the gate or approved), `fix_failed` (no
 usable hand-off), `fix_nothing` (no commits: triage applied, no round job), `install_changed` (merged
 scripts or install steps: the shared install needs `capture install`, ask the capture pool first),
-`fix_touched_installed_game`, `fix_round_queued`, `fix_round_failed`, `fix_host_error`. `capture qc events` lists those not handled; `capture qc events --done <file> ... [--note]`
+`fix_touched_installed_game`, `fix_round_queued`, `fix_round_failed`, `fix_host_error`; and from
+capture QC (`review: "capture"`, `<stamp>_<kind>_<game>_<capture>.json`): `capture_reviewed`
+(suggestion, spots, summary), `capture_review_failed` (why), `capture_decided` (Nathan's action and
+reason), `capture_promoted` (the new finding's id). `capture qc events` lists those not handled; `capture qc events --done <file> ... [--note]`
 marks them handled (a `.done` file beside each). Events stay until marked, so a master session that
 restarts picks up where it left off.
 
 ## Running it
 
-Two process-host runs (`~/projects/process-host`, `~/.config/process-host/config.toml`), one Slurm
+Three process-host runs (`~/projects/process-host`, `~/.config/process-host/config.toml`), one Slurm
 job between them. With fixers the host job needs a GPU per fixer (4 GPUs, about 40 CPUs, 240 GB);
 `qc host` replaces `qc watch` (reviewers only: `qc watch`, or `qc host --fixers 0`):
 
 ```bash
 process-host add qc-site   --cwd ~/projects/game-capture-mod --run-dir ~/projects/game-capture-mod/out/qc_site -- ./capture.sh qc site --port 8765
 process-host add qc-host   --cwd ~/projects/game-capture-mod --run-dir ~/projects/game-capture-mod/out/qc_site -- ./capture.sh qc host
-process-host status        # both running, on which job and node
+process-host add qc-captures --cwd ~/projects/game-capture-mod --run-dir ~/projects/game-capture-mod/out/qc_site -- ./capture.sh qc captures watch
+process-host status        # all three running, on which job and node
 ```
 
-Both exit 143 on SIGTERM and start again in the next host job by themselves; the daemon resumes the
-reviews it was running. Their output is `out/qc_site/host_logs/<job>.log`. After changing
-`capture/qc.py` or the sandbox, restart the daemon (`process-host remove qc-review`, then `add` it
-again; reviews running then are resumed); the site's page files are read on each request, but a
-change to `capture/qc_site.py` needs the same for `qc-site`.
+Each exits 143 on SIGTERM and starts again in the next host job by itself; the daemons resume the
+reviews they were running, and an interrupted fix job resumes its Claude session (what it had running,
+a game or a probe, is lost). Their output is `out/qc_site/host_logs/<job>.log`. After changing code a
+run uses, restart that run: `process-host remove <run>`, wait for its "ended with exit" line in
+`~/.local/state/process-host/logs/host_<job>.out` (a remove acts at the host's next poll, up to 30 s;
+an `add` before it leaves the old one running), then `add` it again. `qc-host` for `capture/qc.py`,
+`capture/qc_fix.py` or the sandbox (it interrupts the fix jobs: prefer a moment when none runs);
+`qc-captures` for `capture/qc_captures.py` and its prompt; `qc-site` for `capture/qc_site.py` (the
+page's own files are read on each request).
 
-## Captures pinned to a round
+## Capture QC
 
-Designed for, partly built: `capture submit ... --qc-round N` records the round in the job and the
-take (`take.json` settings `qc_round`); the round's tag `qc/<game>/round-NN` names its code. A
-production capture should be made from the round's commit (a take records `<commit>+changes` when
-the tree was dirty). Showing them on the round's page as extra evidence, and capture QC (accept,
-reject or retake per take, an agent pre-review that flags spots for Nathan) are in BACKLOG.
+Built 2026-12-04 (`capture/qc_captures.py`, `capture qc captures ...`): the production captures (the
+capture pool's takes, `docs/POOL.md`) each looked at to accept it, retake it or drop its location,
+apart from the rounds (a round finds faults in the pipeline to fix; capture QC decides on
+deliverables).
+
+1. **Found.** The reviewer daemon looks under the capture roots every 2 minutes (`capture_roots` in
+   the QC settings; default `out/pool/takes`) for a finished take (`take.json` with its finish time,
+   and `package/`), and adds it to the game's captures ledger, `out/qc/captures/<game>/captures.json`,
+   queued for a review. A capture's id is `<location>__<take folder>`.
+2. **Prepared.** The CPU tools run once over the full capture into
+   `out/qc/captures/<game>/<capture>/prep/` (at low priority): `temporal_flicker` over every camera
+   filmed over time, `sweep_flicker --camera` per sweep, `qc_evidence`, `npc_tracks`, and
+   `summary.json` with the numbers the review starts from (the roughest cameras, every pop, blip and
+   brightness step, each sweep's worst poses, the NPC events). RDR2's first capture (11,180 shots, 66
+   cameras over 120 clip frames, 12 sweeps): measured on its first review (below).
+3. **Reviewed.** A sandboxed agent (`capture_model`, Sonnet; the reviewers' sandbox with the take
+   read-only beside `prep/`; prompt `docs/qc/capture_reviewer.md`, whose category definitions are the
+   round reviewer's word for word) writes `review/spots.json`: at most 10 spots ranked by what would
+   most likely make Nathan reject the capture, each with categories, confidence, severity (minor,
+   moderate, major), cameras, clip frames, evidence and the open finding it is, if any; and a
+   suggestion (accept, look, retake, drop). It is a starting point for Nathan, not a verdict. Capture
+   reviews have their own daemon, `capture qc captures watch` (process-host run `qc-captures`, in
+   the QC host's job; up to `capture_agents`, 2, at once), so it restarts without touching the
+   round reviewers and the fixers.
+4. **Decided** by Nathan on the site: **accept** (deliver it); **retake** (capture the location
+   again: this take does not count); **drop** (the location is unfit: demoted, its place in the quota
+   opened for another). A retake or a drop needs a reason; `none` takes a decision back until the
+   pool has acted on it.
+5. **The pool acts** on retakes and drops: `capture qc captures decisions` (or
+   `qc_captures.decisions()`) lists those not acted on, with the location, the job and the take;
+   the pool requeues the location (retake) or demotes it (`capture pool demote`), and marks it with
+   `capture qc captures handled <game> <capture> --note "..."`. `qc_captures.counts(game)` says what
+   a quota may count: accepted and undecided captures.
+6. **Promoted.** Any spot, or a finding Nathan describes, goes into the game's findings ledger
+   (`capture qc captures promote <game> <capture> --spot N`, or the site's buttons): an open finding
+   (source `capture`, with the capture's id) from the game's id counter, which the next round's
+   reviewer is asked about and the fixers take like any other.
+
+Captures could also be pinned to a QC round (`capture submit ... --qc-round N` records it in the
+take; the round's tag `qc/<game>/round-NN` names its code); the pool's takes record their commit
+instead, shown on each capture. Showing a round's captures on its page is not built.
 
 ## History
 
@@ -397,6 +446,14 @@ job again, `deny` sends a fix back, `release`/`hold` decide whether the fixers t
 
 **On `review_failed`:** read `feedback/agent_stderr.log` and the last `agent_output*.json`; fix the
 cause (the prompt, the sandbox, a tool) and `capture qc enqueue <game> <round> --redo`.
+
+**Capture QC events:** `capture_reviewed` needs nothing (Nathan decides on the site); tell him in a
+line when a review suggests retake or drop. `capture_review_failed`: read
+`out/qc/captures/<game>/<capture>/run.log`, `prep.log` and `review/agent_stderr.log`, fix the cause,
+`capture qc captures queue <game> <capture> --redo`. `capture_decided`: a retake or a drop is the
+pool's to act on (`capture qc captures decisions`); if the pool session is not running, act on it
+with its commands and mark it `handled`. `capture_promoted`: a new open finding; for a held game the
+master session fixes it, otherwise the fixers take it.
 
 **Rules:**
 - Commits and pushes of loop work (fixes, tools, the prompt, this document) are part of the loop

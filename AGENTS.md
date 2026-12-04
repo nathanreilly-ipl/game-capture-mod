@@ -155,7 +155,13 @@ capture/adapter.py       THE contract a game implements (read it first)
 capture/qc.py            the QC loop (`capture qc`): the reviewer daemon (watch: a first-in first-out
                          queue of sandboxed headless Claude Code reviewers), findings with ids kept
                          across rounds in each game's ledger, report.md, Nathan's submissions, events
-capture/qc_sandbox.py    the reviewers' bubblewrap sandbox (`capture qc sandbox-check` proves it)
+capture/qc_sandbox.py    the reviewers' and the fixers' bubblewrap sandboxes (`capture qc sandbox-check`,
+                         `capture qc fix check` prove them); capture/landlock.py keeps a fixer from
+                         other processes
+capture/qc_fix.py        the QC fixers (`capture qc host`, `capture qc fix`): a fixer per GPU fixes a
+                         game's findings in its own clone and instance; the merge gate; round jobs
+capture/qc_captures.py   capture QC (`capture qc captures`): the pool's captures prepared, pre-sorted
+                         by a reviewer into ranked spots, accepted, retaken or dropped by Nathan
 capture/qc_site.py       the QC site (`capture qc site`) and its page (capture/qc_site_static/)
 capture/adapters_registry.py   game name -> adapter class
 capture/install/         installer framework: steps with status/apply/record, lockfiles, file

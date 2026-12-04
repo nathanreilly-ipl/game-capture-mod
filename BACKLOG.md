@@ -10,27 +10,16 @@ agents (`capture qc watch`) and by Nathan on the QC site, every finding in the g
 that move: the automatic back-and-forth (no S3, no mediating session), the NPC track log and the
 evidence tool (step 0's survey).
 
-- **Capture QC** (Nathan, 2026-12-02; designed for, not built). Production captures, each pinned to
-  a QC round, reviewed per take to accept, reject or retake it, separately from the rounds (a round
-  finds faults in the pipeline to fix; capture QC decides on deliverables).
-  - In place: `capture submit --qc-round N` records the round in the job and the take
-    (`take.json` settings `qc_round`); `tools/qc_round.py` tags each round's commit
-    `qc/<game>/round-NN`; a take records `<commit>+changes` when the tree was dirty; the site has a
-    Captures place under each game's tab; the reviewer prompt is chosen per kind of review
-    (`capture/qc.py` PROMPTS); events and state carry the kind (`round`).
-  - To build: refuse (or flag loudly) a production capture made at a dirty tree or a commit other
-    than its round's tag; `captures.json` in a round listing the takes pinned to it, shown on the
-    round's page as extra evidence (and optionally given to the next reviewer); a Captures page per
-    game with accept / reject / retake and a reason per take, kept in a per-game captures ledger; a
-    finding seen in a capture promoted into the game's findings ledger (same ids), so its fix flows
-    into the rounds.
-  - An agent pre-review per capture with its own prompt (`docs/qc/capture_reviewer.md`, PROMPTS
-    "capture"): the cheap tools over the whole take (temporal_flicker with blips, npc_tracks with
-    overlaps and close_to_camera, sweep_flicker, pops), frames opened only where they point, out
-    a short ranked list of flagged spots (clip frame, cameras, why) for Nathan to start from. A full
-    ST-DM take is thousands of shots (GTA V Legacy's: 9,411 in 48 minutes), too many to look at all.
-  - The queue then keys on (game, kind, unit) instead of the game alone, so a game's round review
-    and its capture reviews can run side by side.
+- **Capture QC** (Nathan, 2026-12-02; built 2026-12-04: docs/QC_LOOP.md "Capture QC",
+  `capture/qc_captures.py`). The pool's captures found, prepared by the CPU tools, pre-sorted by a
+  sandboxed Sonnet reviewer into ranked spots, decided by Nathan on the site (accept, retake, drop),
+  spots promoted into the findings ledger. Left:
+  - The pool acting on retakes and drops by itself (`qc_captures.decisions()` / `handled()`), and its
+    quotas counting only accepted and undecided captures (`counts()`): the pool session's side.
+  - Captures pinned to a round: refuse (or flag loudly) a production capture made at a dirty tree or
+    at a commit other than its round's tag; a round's page listing the captures pinned to it as extra
+    evidence. The pool records each take's commit instead (shown on the capture's page).
+  - The capture reviewer's prompt tuned on its first real reviews (how many spots, how lenient).
 - **The fixers for the Steam games** (2026-12-04). The fixers run Cyberpunk and The Witcher 3
   (`capture qc fix config` games). RDR2 started offline (Steam's client in the instance's prefix,
   instance 50, its own game folder) reaches the brightness calibration screen and quits by itself

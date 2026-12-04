@@ -380,6 +380,9 @@ def cmd_qc(a):
         qc.watch(fixers=qc_fix.Fixers(fs) if int(fs["fixers"]) > 0 else None, **over)
     elif a.qc_cmd == "fix":
         cmd_qc_fix(a)
+    elif a.qc_cmd == "captures":
+        from . import qc_captures
+        qc_captures.cli(a)
     elif a.qc_cmd == "site":
         from . import qc_site
         if a.url:
@@ -663,6 +666,8 @@ def main(argv=None):
     f.add_argument("job")
     f.add_argument("--slot", type=int, required=True)
     f.add_argument("--kind", choices=("fix", "round"), required=True)
+    from . import qc_captures
+    qc_captures.add_parser(qs)
     p = qs.add_parser("site", help="the QC site (process-host run qc-site); --url: how to reach it")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--host", default="0.0.0.0")

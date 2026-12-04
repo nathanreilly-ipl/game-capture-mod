@@ -26,7 +26,7 @@ import sys
 import threading
 import urllib.parse
 
-from . import qc
+from . import qc, qc_captures
 from .util import read_json, write_json
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "qc_site_static")
@@ -62,8 +62,9 @@ def _iso(t):
 def games():
     if not os.path.isdir(qc.ROOT):
         return []
-    return sorted(g for g in os.listdir(qc.ROOT) if not g.startswith(".") and os.path.isdir(os.path.join(qc.ROOT, g))
-                  and (glob.glob(os.path.join(qc.ROOT, g, "round-*")) or os.path.exists(qc.ledger_path(g))))
+    return sorted(set(g for g in os.listdir(qc.ROOT) if not g.startswith(".") and os.path.isdir(os.path.join(qc.ROOT, g))
+                      and (glob.glob(os.path.join(qc.ROOT, g, "round-*")) or os.path.exists(qc.ledger_path(g))))
+                  | set(qc_captures.games()))
 
 
 def rounds(game):
@@ -107,8 +108,7 @@ def index():
                        "changed": max(_mtime(fb), _mtime(qc.ledger_path(g)), _mtime(os.path.join(rd, "manifest.json")))})
         out.append({"game": g, "title": TITLES.get(g, g), "rounds": rs,
                     "ledger": {k: sum(1 for e in led.values() if qc._status(e) == k) for k in qc.LIVE + qc.CLOSED},
-                    # capture QC (a production take pinned to a round, accepted or rejected): BACKLOG
-                    "captures": {"built": False}})
+                    "captures": captures_index(g)})
     return {"games": out, "now": _iso(datetime.datetime.now().timestamp())}
 
 
@@ -286,6 +286,111 @@ def submit(body):
     return res
 
 
+# --- capture QC (capture/qc_captures.py) -----------------------------------------------------------
+CAP_BASES = ("take", "prep", "review")
+
+
+def _cap_url(game, cid, base, rel):
+    return "/capfiles/%s/%s/%s/%s" % (urllib.parse.quote(game), urllib.parse.quote(cid), base, urllib.parse.quote(rel))
+
+
+def _cap_base(game, cid, base):
+    if base == "take":
+        return qc_captures.get(game, cid)["take_dir"]
+    return {"prep": qc_captures.prep_dir, "review": qc_captures.review_dir}[base](game, cid)
+
+
+def captures_index(game):
+    """A game's captures for the left column, newest first."""
+    out = []
+    for cid, e in qc_captures.load(game)["captures"].items():
+        r, dec = e.get("review") or {}, e.get("decision") or {}
+        out.append({"id": cid, "title": (e.get("location") or {}).get("title") or cid, "finished": e.get("finished"),
+                    "review": r.get("state"), "suggest": r.get("suggest"), "spots": len(r.get("spots") or []),
+                    "decision": dec.get("action"), "handled": bool(dec.get("handled"))})
+    return sorted(out, key=lambda x: x.get("finished") or "", reverse=True)
+
+
+def _files(d, exts, base_url):
+    return [{"name": n, "url": base_url(n)} for n in _list(d, exts)]
+
+
+def capture_view(game, cid):
+    """Everything about one capture for the page: the take's previews, videos and sheets, what was
+    prepared for its review, the review's spots, the decision, the findings promoted from it."""
+    try:
+        e = qc_captures.get(game, cid)
+    except SystemExit:
+        return None
+    take, prep, rev = e["take_dir"], qc_captures.prep_dir(game, cid), qc_captures.review_dir(game, cid)
+    u = lambda base: (lambda rel: _cap_url(game, cid, base, rel))     # noqa: E731
+    v = {k: e.get(k) for k in ("id", "game", "location", "rig", "rig_key", "job_id", "commit", "qc_round", "started",
+                               "finished", "shots", "seconds", "clock", "weather", "clip_frames", "review", "decision",
+                               "history", "promoted")}
+    v["title"] = TITLES.get(game, game)
+    m = e.get("media") or {}
+    v["previews"] = [{"name": os.path.basename(p), "url": u("take")(p)} for p in m.get("previews", [])
+                     if os.path.exists(os.path.join(take, p))]
+    v["videos"] = [{"camera": p.split("/")[-2], "url": u("take")(p)} for p in m.get("videos", [])]
+    v["sheets"] = [{"name": os.path.basename(p), "url": u("take")(p)} for p in m.get("sheets", [])]
+    sp = os.path.join(prep, "summary.json")
+    v["summary"] = read_json(sp) if os.path.exists(sp) else None
+    if v["summary"]:
+        v["summary"].pop("exposure_drift", None)
+    v["metric_images"] = _files(os.path.join(prep, "metrics"), IMAGES, lambda n: u("prep")("metrics/" + n))
+    v["evidence"] = _files(os.path.join(prep, "evidence"), IMAGES, lambda n: u("prep")("evidence/" + n))
+    v["evidence_text"] = {n: _read_text(os.path.join(prep, "evidence", n)) for n in _list(os.path.join(prep, "evidence"), (".md",))}
+    v["npc_images"] = _files(os.path.join(prep, "npc"), IMAGES, lambda n: u("prep")("npc/" + n))
+    v["review_images"] = [{"name": os.path.relpath(os.path.join(r, n), rev), "url": u("review")(os.path.relpath(os.path.join(r, n), rev))}
+                          for r, _, ns in os.walk(os.path.join(rev, "work")) for n in sorted(ns) if n.lower().endswith(IMAGES)][:200]
+    cams, last = {}, 0
+    cl = os.path.join(take, "capture_log.jsonl")
+    for r in _jsonl(cl):
+        if r.get("accepted"):
+            c = _camera(r.get("name", ""))
+            cams[c] = cams.get(c, 0) + 1
+            last = max(last, int(r.get("frame") or 0))
+    v["cameras"] = sorted(cams.items())
+    v["clip_frames"] = v.get("clip_frames") or last or None
+    led = qc.load_ledger(game)["findings"]
+    v["ledger"] = {p["id"]: dict(led[p["id"]], status=qc._status(led[p["id"]])) for p in e.get("promoted", []) if p["id"] in led}
+    v["changed"] = max(_mtime(qc_captures.ledger_path(game)), _mtime(sp))
+    return v
+
+
+def capture_frames(game, cid, camera):
+    """One camera's accepted shots, in clip-frame order, each with a URL serving it as JPEG."""
+    e = qc_captures.get(game, cid)
+    out = []
+    for r in _jsonl(os.path.join(e["take_dir"], "capture_log.jsonl")):
+        if r.get("accepted") and _camera(r.get("name", "")) == camera and r.get("file"):
+            out.append({"name": r["name"], "frame": r.get("frame"), "world_time_s": r.get("world_time_s"),
+                        "wall_time": r.get("wall_time"),
+                        "url": "/capframe/%s/%s/%s" % (urllib.parse.quote(game), urllib.parse.quote(cid), urllib.parse.quote(r["file"]))})
+    return sorted(out, key=lambda f: ((f.get("frame") or 0), f["name"]))
+
+
+def capture_action(body):
+    """decide, promote or queue, from the page; returns the result; raises ValueError."""
+    game, cid, what = str(body.get("game") or ""), str(body.get("capture") or ""), body.get("do")
+    try:
+        qc_captures.get(game, cid)
+        if what == "decide":
+            return {"decision": qc_captures.decide(game, cid, str(body.get("action") or ""), str(body.get("reason") or ""))}
+        if what == "promote":
+            cams = body.get("cameras") or None
+            frames = [int(x) for x in body.get("clip_frames") or []] or None
+            return {"id": qc_captures.promote(game, cid, spot=body.get("spot"), what=body.get("what") or None,
+                                              categories=body.get("categories") or None, confidence=body.get("confidence"),
+                                              cameras=cams, clip_frames=frames, note=str(body.get("note") or ""))}
+        if what == "queue":
+            qc_captures.enqueue(game, cid, redo=True)
+            return {"queued": True}
+    except SystemExit as e:
+        raise ValueError(str(e))
+    raise ValueError("unknown action %r" % what)
+
+
 # --- the server ----------------------------------------------------------------------------------
 LOGIN = """<!doctype html><meta charset=utf-8><title>QC</title><body style="font:16px system-ui;margin:3em">
 <form method=post action=/login><p>QC site token (in ~/.config/qc-site/token):</p>
@@ -316,7 +421,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        if "Cache-Control" not in (headers or {}):
+            self.send_header("Cache-Control", "no-store")
         for k, v in (headers or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -337,9 +443,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(403, LOGIN, "text/html; charset=utf-8")
         if not self._authed():
             return self._send(403, {"error": "not signed in"})
-        if u.path == "/api/submit":
+        if u.path in ("/api/submit", "/api/capture"):
             try:
-                res = submit(json.loads(raw.decode("utf-8")))
+                body = json.loads(raw.decode("utf-8"))
+                res = submit(body) if u.path == "/api/submit" else capture_action(body)
             except (ValueError, TypeError) as e:
                 return self._send(400, {"error": str(e)})
             return self._send(200, res)
@@ -356,7 +463,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(303, "", "text/plain", dict(self._cookie(), Location=u.path or "/"))
             return self._send(403, LOGIN, "text/html; charset=utf-8")
         if not self._authed():
-            if u.path.startswith(("/api/", "/files/")):
+            if u.path.startswith(("/api/", "/files/", "/capfiles/", "/capframe/")):
                 return self._send(403, {"error": "not signed in"})
             return self._send(200, LOGIN, "text/html; charset=utf-8")
         try:
@@ -377,6 +484,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 for e in led["findings"].values():
                     e["status"] = qc._status(e)
                 return self._send(200, led)
+            if u.path == "/api/capture":
+                v = capture_view(q.get("game", [""])[0], q.get("capture", [""])[0])
+                return self._send(200 if v else 404, v or {"error": "no such capture"})
+            if u.path == "/api/capture/frames":
+                try:
+                    return self._send(200, capture_frames(q.get("game", [""])[0], q.get("capture", [""])[0], q.get("camera", [""])[0]))
+                except SystemExit:
+                    return self._send(404, {"error": "no such capture"})
+            if u.path.startswith(("/capfiles/", "/capframe/")):
+                kind = u.path[1:].split("/", 1)[0]
+                parts = urllib.parse.unquote(u.path[len(kind) + 2:]).split("/", 3 if kind == "capfiles" else 2)
+                try:
+                    if kind == "capfiles":
+                        if len(parts) < 4 or parts[2] not in CAP_BASES:
+                            return self._send(404, {"error": "not found"})
+                        return self._file(self._inside(_cap_base(parts[0], parts[1], parts[2]), parts[3]))
+                    if len(parts) < 3:
+                        return self._send(404, {"error": "not found"})
+                    return self._jpeg(self._inside(_cap_base(parts[0], parts[1], "take"), parts[2]))
+                except SystemExit:
+                    return self._send(404, {"error": "no such capture"})
             if u.path.startswith("/files/"):
                 parts = urllib.parse.unquote(u.path[len("/files/"):]).split("/", 2)
                 if len(parts) < 3 or parts[0] not in games() or not ROUND_RE.fullmatch(parts[1]):
@@ -395,6 +523,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if p != base and not p.startswith(base + os.sep):
             raise PermissionError(rel)
         return p
+
+    def _jpeg(self, path):
+        """A frame of a capture (BMP, 11 MB at 2560x1440) as JPEG for the page."""
+        if not os.path.isfile(path) or not path.lower().endswith((".bmp", ".png", ".jpg")):
+            raise FileNotFoundError(path)
+        import io
+        from PIL import Image
+        buf = io.BytesIO()
+        Image.open(path).convert("RGB").save(buf, "JPEG", quality=90)
+        return self._send(200, buf.getvalue(), "image/jpeg", {"Cache-Control": "max-age=3600"})
 
     def _file(self, path):
         if not os.path.isfile(path):

@@ -122,3 +122,12 @@ button.link { background: none; border: 0; color: var(--acc); cursor: pointer; f
 #lightbox.single .lb-nav { display: none; }
 #lightbox[hidden] { display: none; }
 @media (max-width: 1200px) { #layout { grid-template-columns: 190px minmax(0, 1fr) 380px; } }
+
+/* capture QC */
+.chip.running { color: var(--warn); border-color: var(--warn); }
+.chip.d-accept, .chip.s-accept { color: var(--ok); border-color: var(--ok); }
+.chip.d-retake, .chip.s-retake, .chip.s-look { color: var(--warn); border-color: var(--warn); }
+.chip.d-drop, .chip.s-drop { color: var(--bad); border-color: var(--bad); }
+.chip.sev-major { color: var(--bad); border-color: var(--bad); }
+.chip.sev-moderate { color: var(--warn); border-color: var(--warn); }
+.viewer video { width: 100%; border-radius: 6px; border: 1px solid var(--line); background: #000; }
