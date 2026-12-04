@@ -346,6 +346,9 @@ def box_depth(a, b):
 def find_contacts(rows, name_of):
     """Pairs of people/animals whose body boxes intersect: per pair the frames, the closest centres
     and the deepest interpenetration."""
+    def reach(th):                                   # the footprint's half diagonal
+        hf = th.get("half") or [0.35, 0.35, 0.9]
+        return float(np.hypot(float(hf[0]), float(hf[1])))
     pairs = {}
     for r in rows:
         bodies = [th for th in r["things"] if th.get("kind") in ("human", "animal")]
@@ -356,11 +359,13 @@ def find_contacts(rows, name_of):
                 ha = float((a.get("half") or [0, 0, 0.9])[2]); hb = float((b.get("half") or [0, 0, 0.9])[2])
                 if abs(za - zb) > ha + hb:
                     continue
+                dh = float(np.linalg.norm(np.asarray(a["center"][:2], float) - np.asarray(b["center"][:2], float)))
+                if dh >= reach(a) + reach(b):        # footprints' circumscribed circles apart: no contact
+                    continue
                 d = box_depth(a, b)
                 if d <= 0:
                     continue
                 names = sorted(name_of.get((r["frame"], tuple(round(float(v), 3) for v in x["center"])), "?") for x in (a, b))
-                dh = float(np.linalg.norm(np.asarray(a["center"][:2], float) - np.asarray(b["center"][:2], float)))
                 p = pairs.setdefault(tuple(names), {"tracks": names, "frames": [], "closest_m": dh, "deepest_m": d})
                 p["frames"].append(r["frame"])
                 p["closest_m"] = min(p["closest_m"], dh)
