@@ -213,12 +213,33 @@ return function(ctx)
 		end
 	end
 	local remember_reach = 60     -- the widest reach listed (at least 60 m): a step's end remembers that far
+	-- characters the targeting system finds within radius: a second query with its own limit (128 parts,
+	-- a character has one or more), which counts no props or devices
+	local function npcs_targeted(radius)
+		local found = {}
+		local q = TSQ_NPC()
+		q.maxDistance = radius
+		q.testedSet = TargetingSet.Complete
+		local _, parts = Game.GetTargetingSystem():GetTargetParts(player, q)
+		for _, part in ipairs(parts or {}) do
+			local ok, e = pcall(function() return TS_TargetPartInfo.GetComponent(part):GetEntity() end)
+			if ok and e then
+				found[#found + 1] = e
+			end
+		end
+		return found
+	end
 	local function remember_around(radius)
-		for _, e in ipairs(player:GetEntitiesAroundObject(radius or remember_reach)) do
+		radius = radius or remember_reach
+		for _, e in ipairs(player:GetEntitiesAroundObject(radius)) do
 			if select(2, pcall(function() return e:IsVehicle() end)) == true
 				or select(2, pcall(function() return e:IsNPC() end)) == true then
 				remember(e)
 			end
+		end
+		local ok, more = pcall(npcs_targeted, radius)
+		for _, e in ipairs(ok and more or {}) do
+			remember(e)
 		end
 	end
 	local function still_there(e)
@@ -819,6 +840,11 @@ return function(ctx)
 		local out = {}
 		local found, seen = {}, {}
 		local query = player:GetEntitiesAroundObject(reach)
+		local nquery = #query
+		local okt, targeted = pcall(npcs_targeted, reach)
+		for _, e in ipairs(okt and targeted or {}) do
+			query[#query + 1] = e
+		end
 		remember_reach = math.max(remember_reach, reach)
 		for _, e in ipairs(query) do
 			local ok, key = pcall(entity_key, e)
@@ -863,7 +889,8 @@ return function(ctx)
 			end
 		end
 		out[#out + 1] = 'obstacle_count=' .. #listed
-		out[#out + 1] = string.format('obstacle_query=%d of %d entities (the query returns at most 128)', #query, #found)
+		out[#out + 1] = string.format('obstacle_query=%d around, %d targeted, %d listed with the remembered (each query returns at most 128)',
+			nquery, okt and #targeted or -1, #found)
 		return out
 	end
 

@@ -84,9 +84,11 @@ People and vehicles near the rig (obstacles): the game's query (GetEntitiesAroun
 the Cherry Blossom Market 128 things are within 40 m of the player, 85 of them people; for the take's 40 m
 around the rig it listed 28 people after the hold, 42 right after a step, 31 a moment after the next pose
 (probes/listing_probe.py, 2026-12-04), so 14 people seemed to appear at clip frame 2 of every take there
-(QC cyberpunk-037). The session remembers what every listing and every step's end finds while the world is
-held and lists it as long as it stays in the world (cam_session.lua, obstacles): 34-35 after the first step,
-none lost on later poses and shots.
+(QC cyberpunk-037). Kabuki, whose props fill most of the 128, listed 8-10 people. The session now adds the
+targeting system's search for characters (TSQ_NPC, its own limit of 128 parts, no props) and remembers what
+every listing and every step's end finds while the world is held, listing it as long as it stays in the
+world (cam_session.lua, obstacles): Kabuki 68 people from the first listing on, unchanged through steps,
+poses and shots; Cherry 65 at the first listing, 73 after the first step, then unchanged.
 
 Mid-clip changes, what they are not (QC round 7, 2026-12-04, probes/replay_take.py: a take's own shots
 again): Badlands' bush and grass shadows changing once per clip (cyberpunk-003/046: clip frames 26, 28, 19
