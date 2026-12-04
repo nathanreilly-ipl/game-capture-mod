@@ -329,8 +329,14 @@ job between them. With fixers the host job needs a GPU per fixer (4 GPUs, about 
 process-host add qc-site   --cwd ~/projects/game-capture-mod --run-dir ~/projects/game-capture-mod/out/qc_site -- ./capture.sh qc site --port 8765
 process-host add qc-host   --cwd ~/projects/game-capture-mod --run-dir ~/projects/game-capture-mod/out/qc_site -- ./capture.sh qc host
 process-host add qc-captures --cwd ~/projects/game-capture-mod --run-dir ~/projects/game-capture-mod/out/qc_site -- ./capture.sh qc captures watch
-process-host status        # all three running, on which job and node
+process-host add qc-deliver --cwd ~/projects/game-capture-mod --run-dir ~/projects/game-capture-mod/out/deliver/host -- env CLAUDE_MAIL_SESSION=<the master session's id> ./capture.sh deliver --watch
+process-host status        # all four running, on which job and node
 ```
+
+`qc-deliver` (2026-12-04) ships captures to the STDM Data Hub and mails the hub's publisher through
+claude-mail; outside Claude Code claude-mail needs a session id, so the run carries the master
+session's (`claude-mail whoami`): the publisher's replies then reach the master session. A new master
+session adds the run again with its own id. Its output is `out/deliver/host/host_logs/<job>.log`.
 
 Each exits 143 on SIGTERM and starts again in the next host job by itself; the daemons resume the
 reviews they were running, and an interrupted fix job resumes its Claude session (what it had running,
@@ -339,8 +345,8 @@ run uses, restart that run: `process-host remove <run>`, wait for its "ended wit
 `~/.local/state/process-host/logs/host_<job>.out` (a remove acts at the host's next poll, up to 30 s;
 an `add` before it leaves the old one running), then `add` it again. `qc-host` for `capture/qc.py`,
 `capture/qc_fix.py` or the sandbox (it interrupts the fix jobs: prefer a moment when none runs);
-`qc-captures` for `capture/qc_captures.py` and its prompt; `qc-site` for `capture/qc_site.py` (the
-page's own files are read on each request).
+`qc-captures` for `capture/qc_captures.py` and its prompt; `qc-deliver` for `capture/deliver.py`; `qc-site`
+for `capture/qc_site.py` (the page's own files are read on each request).
 
 ## Capture QC
 
