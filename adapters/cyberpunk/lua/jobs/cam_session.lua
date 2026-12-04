@@ -194,14 +194,52 @@ return function(ctx)
 	-- freeze / unfreeze: hold the world at one instant. With the time dilation near zero the
 	-- simulation time stands still (0 s over 60 frames, 2026-11-21) while frames render, scripts run,
 	-- a moved camera component is followed and a teleport still takes effect.
+	-- Characters and vehicles listed while the world is held. The game's own query
+	-- (GetEntitiesAroundObject) returns at most 128 entities (props and devices count), and which 128
+	-- changes with a time step or a new camera pose: at the Cherry Blossom Market 128 within 40 m of the
+	-- player, 85 of them people, 38 within 80 m; listed for the take's 40 m around the rig 28 people after
+	-- the hold, 42 right after a step, 31 a moment after the next pose (probes/listing_probe.py, 2026-12-04;
+	-- QC cyberpunk-037: 14 people "appearing" at clip frame 2). So everything a listing or the end of a step
+	-- finds is remembered until the world runs again, and obstacles lists what is remembered too while it is
+	-- still in the world (attached).
+	local known = {}
+	local function entity_key(e)
+		return tostring(e:GetEntityID().hash)
+	end
+	local function remember(e)
+		local ok, key = pcall(entity_key, e)
+		if ok and key then
+			known[key] = e
+		end
+	end
+	local remember_reach = 60     -- the reach of the last obstacles listing
+	local function remember_around(radius)
+		for _, e in ipairs(player:GetEntitiesAroundObject(radius or remember_reach)) do
+			if select(2, pcall(function() return e:IsVehicle() end)) == true
+				or select(2, pcall(function() return e:IsNPC() end)) == true then
+				remember(e)
+			end
+		end
+	end
+	local function still_there(e)
+		if not IsDefined(e) then
+			return false
+		end
+		local ok, attached = pcall(function() return e:IsAttached() end)
+		return not ok or attached ~= false
+	end
+
 	function handlers.freeze()
 		ts:SetTimeDilation(REASON, HOLD)
 		frozen = true
+		known = {}
+		pcall(remember_around)
 	end
 
 	function handlers.unfreeze()
 		ts:UnsetTimeDilation(REASON)
 		frozen = false
+		known = {}
 	end
 	ctx.defer(function() pcall(function() ts:UnsetTimeDilation(REASON) end) end)
 
@@ -229,6 +267,7 @@ return function(ctx)
 			if left <= tol then
 				ts:SetTimeDilation(REASON, HOLD)
 				frozen = true
+				pcall(remember_around)
 				return ctx.after(3, function()
 					reply({ string.format('advanced_s=%.9f', sim_time() - s0), 'frames=' .. frames })
 				end)
@@ -361,6 +400,7 @@ return function(ctx)
 			if left <= tol then
 				ts:SetTimeDilation(REASON, HOLD)
 				frozen = true
+				pcall(remember_around)
 				-- held as rtclock hold asked: during the step every clock moves with the world (the
 				-- frame time follows the game's), between steps only the masked ones are held
 				if hold_mask then
@@ -776,7 +816,32 @@ return function(ctx)
 		local reach = r + math.sqrt((pp.x - a[1]) ^ 2 + (pp.y - a[2]) ^ 2 + (pp.z - a[3]) ^ 2)
 		listed = {}
 		local out = {}
-		for _, e in ipairs(player:GetEntitiesAroundObject(reach)) do
+		local found, seen = {}, {}
+		local query = player:GetEntitiesAroundObject(reach)
+		remember_reach = reach
+		for _, e in ipairs(query) do
+			local ok, key = pcall(entity_key, e)
+			if ok and key and not seen[key] then
+				seen[key] = true
+				found[#found + 1] = e
+				if frozen then
+					remember(e)
+				end
+			end
+		end
+		if frozen then
+			for key, e in pairs(known) do
+				if not seen[key] then
+					if still_there(e) then
+						seen[key] = true
+						found[#found + 1] = e
+					else
+						known[key] = nil
+					end
+				end
+			end
+		end
+		for _, e in ipairs(found) do
 			local kind = nil
 			if select(2, pcall(function() return e:IsVehicle() end)) == true then
 				kind = 'vehicle'
@@ -797,6 +862,7 @@ return function(ctx)
 			end
 		end
 		out[#out + 1] = 'obstacle_count=' .. #listed
+		out[#out + 1] = string.format('obstacle_query=%d of %d entities (the query returns at most 128)', #query, #found)
 		return out
 	end
 
@@ -812,6 +878,7 @@ return function(ctx)
 					skipped[#skipped + 1] = tostring(n)
 				else
 					local e = item.e
+					pcall(function() known[entity_key(e)] = nil end)
 					pcall(function()
 						local p = e:GetWorldPosition()
 						Game.GetTeleportationFacility():Teleport(e, vec(p.x, p.y, p.z - 300.0), EulerAngles.new(0, 0, e:GetWorldYaw()))
