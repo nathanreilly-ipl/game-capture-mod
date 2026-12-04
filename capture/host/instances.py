@@ -16,7 +16,10 @@ from its own copies of everything the game writes, and shares what it only reads
                                         Cyberpunk's r6/cache/final.redscripts.modded and The
                                         Witcher 3's x64.final.redscripts, compiled at each start)
     out/instances/<game>/<k>/proton/    a real copy of the game's Proton prefix (registry, the game
-                                        user's folders: saves, settings, The Witcher 3's exchange)
+                                        user's folders: saves, settings, The Witcher 3's exchange);
+                                        its links into the installed game folder (a Steam client's
+                                        library) lead to the instance's game folder instead, and its
+                                        Steam app manifests are the installed prefix's
     out/instances/<game>/<k>/instance.json   what it was made from, and when
 
 config.game() hands the instance's game_dir and prefix to everything that asks for them while
@@ -36,6 +39,7 @@ is the online one, in the pool's Steam slot. An instance k >= 1 runs its copy's 
 run beside the online one: RDR2 and GTA V do (2026-12-03); a game's launch must work offline for it.
 Nothing starts in the installed prefix under an instance not prepared yet (proton._run_prefix).
 """
+import glob
 import json
 import os
 import shutil
@@ -131,7 +135,19 @@ def _written(name, st, installed):
     return os.path.splitext(name)[1].lower() in WRITTEN_EXT or st.st_mtime > installed + 3600
 
 
-def _sync(src_root, dst_root, manifest, link_big, rewrite_pairs, log):
+def _relink(target, where, link_map):
+    """A symlink's target, re-pointed from the installed game folder into the instance's (link_map:
+    [(installed real path, instance real path)]); other targets as they are."""
+    if not link_map:
+        return target
+    real = os.path.realpath(target if os.path.isabs(target) else os.path.join(where, target))
+    for a, b in link_map:
+        if real == a or real.startswith(a + os.sep):
+            return b + real[len(a):]
+    return target
+
+
+def _sync(src_root, dst_root, manifest, link_big, rewrite_pairs, log, link_map=None):
     """Copies (or hard-links) what changed under src_root since the manifest; returns counts."""
     counts = {"linked": 0, "copied": 0, "rewritten": 0, "kept": 0}
     seen = {}
@@ -145,7 +161,7 @@ def _sync(src_root, dst_root, manifest, link_big, rewrite_pairs, log):
             rel = os.path.normpath(os.path.join(rel_d, name))
             dst = os.path.join(out_d, name)
             if os.path.islink(src):
-                target = os.readlink(src)
+                target = _relink(os.readlink(src), d, link_map)
                 if not (os.path.islink(dst) and os.readlink(dst) == target):
                     if os.path.lexists(dst):
                         os.remove(dst)
@@ -174,6 +190,28 @@ def _sync(src_root, dst_root, manifest, link_big, rewrite_pairs, log):
             if rewrite_pairs and os.path.splitext(name)[1].lower() in TEXT_EXT and _rewrite(dst, rewrite_pairs):
                 counts["rewritten"] += 1
     return seen, counts
+
+
+STEAMAPPS = os.path.join("pfx", "drive_c", "Program Files (x86)", "Steam", "steamapps")
+
+
+def _steam_manifests(base_prefix, pdir):
+    """The installed prefix's Steam app manifests, copied again whenever the instance's differ: an offline
+    client that once missed the game's folder marks it as needing an update (StateFlags 36) and then
+    refuses to start it ("Downloads disabled"; the QC fixers' sandbox, 2026-12-04). The installed
+    one, kept by the online client, says what the instance's hard-linked game is."""
+    n = 0
+    for src in sorted(glob.glob(os.path.join(base_prefix, STEAMAPPS, "appmanifest_*.acf"))):
+        dst = os.path.join(pdir, STEAMAPPS, os.path.basename(src))
+        with open(src, "rb") as f:
+            data = f.read()
+        if os.path.exists(dst):
+            with open(dst, "rb") as f:
+                if f.read() == data:
+                    continue
+        shutil.copy2(src, dst)
+        n += 1
+    return n
 
 
 def prepare(game, k, base_game_dir, base_prefix, log=print):
@@ -210,7 +248,11 @@ def prepare(game, k, base_game_dir, base_prefix, log=print):
         pairs = [(a, b) for a, b in zip(win_forms(base_game_dir), win_forms(gdir))]
         pairs += [(a, b) for a, b in zip(win_forms(base_prefix), win_forms(pdir))]
         seen_g, cg = _sync(base_game_dir, gdir, manifest.get("game", {}), True, pairs, log)
-        seen_p, cp = _sync(base_prefix, pdir, manifest.get("prefix", {}), False, None, log)
+        # the prefix's links into the installed game (a Steam client's library: steamapps/common/<game>)
+        # lead to the instance's game folder: a client in the instance starts the instance's game
+        seen_p, cp = _sync(base_prefix, pdir, manifest.get("prefix", {}), False, None, log,
+                           link_map=[(os.path.realpath(base_game_dir), os.path.realpath(gdir))])
+        cp["steam_manifests"] = _steam_manifests(base_prefix, pdir)
         with open(mpath + ".tmp", "w", encoding="utf-8") as f:
             json.dump({"game": seen_g, "prefix": seen_p}, f)
         os.replace(mpath + ".tmp", mpath)

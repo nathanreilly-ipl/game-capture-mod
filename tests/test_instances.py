@@ -3,7 +3,8 @@
     uv run --project . python tests/test_instances.py
 
 1. An instance of a game folder: big files hard links, small ones copies with paths rewritten, a big file the
-   game writes copied; a second prepare copies nothing.
+   game writes copied; a second prepare copies nothing. The prefix's links into the installed game (a Steam
+   library) lead to the instance's game folder; its Steam app manifests are copied again when they differ.
 2. Under CAPTURE_INSTANCE, config.game() hands out the instance's game folder and prefix and no display of its
    own; installed_game() keeps the installed ones.
 """
@@ -50,6 +51,21 @@ def main():
     assert again["game_files"]["copied"] == 0, again
     print("1 ok: instance game folder: archive hard-linked, written cache copied, ini path rewritten; "
           "a second prepare copies nothing")
+
+    # 1b: a Steam client's library in the prefix
+    apps = os.path.join(pre, instances.STEAMAPPS)
+    os.makedirs(os.path.join(apps, "common"))
+    os.symlink(base, os.path.join(apps, "common", "Fake Game"))
+    os.symlink("/elsewhere/other", os.path.join(apps, "common", "Other Game"))
+    open(os.path.join(apps, "appmanifest_1.acf"), "w").write('"StateFlags"\t\t"4"\n')
+    instances.prepare("fakegame", 2, base, pre, log=lambda *a: None)
+    iapps = os.path.join(rec["prefix"], instances.STEAMAPPS)
+    assert os.readlink(os.path.join(iapps, "common", "Fake Game")) == os.path.realpath(g)
+    assert os.readlink(os.path.join(iapps, "common", "Other Game")) == "/elsewhere/other"
+    open(os.path.join(iapps, "appmanifest_1.acf"), "w").write('"StateFlags"\t\t"36"\n')   # an offline client's
+    st = instances.prepare("fakegame", 2, base, pre, log=lambda *a: None)
+    assert '"4"' in open(os.path.join(iapps, "appmanifest_1.acf")).read() and st["prefix_files"]["steam_manifests"] == 1
+    print("1b ok: the prefix's Steam library leads to the instance's game folder; app manifests are the installed ones")
 
     # 2
     with open(config.PATH, "w") as f:
