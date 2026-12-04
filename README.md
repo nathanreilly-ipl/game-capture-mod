@@ -1243,6 +1243,13 @@ not separate there (BACKLOG). What it took:
   of game time (`probes/cloth_clip_probe.py`, `side_by_side.mp4`): a small kick per step is left.
   People: 11 of 60 moved during 30 steps (up to 1.17 m), as 10 of 60 in a second of play, none
   while held (`probes/people_step_probe.py`).
+  Every time step of a take (pre-roll included) is taken from one camera pose, the mean of the take's
+  camera positions facing as the first (setting `step_from`, `prepare_take`; 2026-12-04, QC fixer,
+  witcher3-023): the game lays the water out around the camera's position on its tick, so a step
+  taken from another camera's pose than the pre-roll's changed camera 00 along a band of water from
+  clip frame 1 to 2 only. Novigrad Docks, a replay of round 6's clip (`probes/replay_probe.py`): the
+  band's step 3.81 -> 0.74 levels of 255 (later steps 0.58-0.71), first_step_ratio 1.69 -> 1.24
+  (camera 00) and 1.68 -> 0.98 (camera 16); `probes/step_view_probe.py` finds the effect.
 - **Settle.** 60 frames after a cut (13 levels of 255 two frames after a 90 degree cut, 1.55 at 12,
   flat at 1.1 from 67), 120 on the first shot; about 0.8 s at 75 frames/s.
 - **Exposure** does not re-adapt between views of the held world (under 0.5 of 255 after the

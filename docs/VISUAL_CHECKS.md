@@ -29,7 +29,7 @@ which of the loop's categories each tool serves: geometry, lighting or NPC, each
 |---|---|---|---|---|
 | `hold_step_check.py --game G --location L` | the game, live | (1) each view captured repeatedly in a held world: per-pixel spread (`share_std_over_4/12`, map); (2) 1/fps time steps, each view captured twice per step: flicker over the steps (`roughness`, `share_over_12`, map), change within one step (`within_step_diff`), `exposure_drift`, the game's step sizes; (3) a census of people, animals and vehicles at every step, matched by position (who left or arrived). `--shots <take>/shots.json --cameras ...` uses a take's own cameras; `--key`/`--key-after` press a key first and last (a ReShade preset); `--set k=v` an adapter setting; `--clock`, `--weather` | noise, real-time animation, exposure moving, flicker caused by steps, history settling after a step, people vanishing or popping in | live: lighting C, geometry C, NPC C |
 | `temporal_flicker.py <take>` | a take's raw frames | per camera over its clip frames: `roughness`, `share_over_12`, `brightness_jitter`, `first_step_ratio`, `exposure_drift` (whole-frame brightness against clip frame 1 from the pixels that hardly change), `brightness_steps` and `brightness_step_flags` (a step over 0.3 levels and 3x the median), `brightness_blips` (fixed cameras: a single clip frame over 0.3 levels off the clip's median while its neighbours are not), `pops` (a region that jumps in one step while calm before, after and around it), maps; `--size 960x540` finds small pops | flicker in multi-frame takes, exposure drift or a flash at the start, pops (vanishing people, LOD switches, shadows switching), time-lapsing screens | take: lighting C, geometry C, NPC C |
-| `sweep_flicker.py <take> [--warp]` | a take's raw frames (and shots.json for `--warp`) | along a sweep at one instant: each pose against its neighbours' average; `--warp` first turns each neighbour into this pose's view by the rotation between the cameras, so what is left is parallax and flicker (Electors' Square: roughness 16.1, warped 13.0) | exposure re-adapting per view, noise, real-time animation, anything that differs between cameras of one instant | take: lighting C and A (noise), geometry C |
+| `sweep_flicker.py <take> [--warp] [--camera NAME]` | a take's raw frames (and shots.json for `--warp`) | along a sweep at one instant: each pose against its neighbours' average; `--warp` first turns each neighbour into this pose's view by the rotation between the cameras, so what is left is parallax and flicker (Electors' Square: roughness 16.1, warped 13.0); `--camera` measures one sweep of a take that holds several (the pool's multirig takes: 12 sweeps of 345 poses beside the cameras filmed over time) | exposure re-adapting per view, noise, real-time animation, anything that differs between cameras of one instant | take: lighting C and A (noise), geometry C |
 | `vignette_check.py --game G --location L` | the game, live | the same patch of scene at the centre of a held view and with the camera turned so it lands near each corner (`live_ratio`, 1.0 = same) | vignettes and any other darkening or brightening by position on screen | live: lighting A |
 | `exposure_check.py --game G --location L` | the game, live | a target view after holding the camera on bright and dark views | auto-exposure that re-adapts per view | live: lighting C |
 | `clip_strip.py <take> <camera> <out.jpg> [--crop x,y,w,h] [--diff]` | a take's raw frames | one camera's clip frames side by side, a crop of them; `--diff` puts each frame's difference to the one before (x6) under it | looking at what the numbers point to (the pop boxes are crops) | take: all six (evidence) |
@@ -181,6 +181,18 @@ session, 2026-11-24): steps that shrank to microsecond frames kicked the cloth s
 running unbroken). Cyberpunk's `step` also ends on small frames: no kick seen so far, cloth not
 aimed at (open). Kingdom Come: Deliverance steps in even frames, so it cannot kick that way; a
 kick on resuming from the hold was not looked for. RDR2: rain splashes in a Rhodes puddle may run fast (open, no reference).
+
+**A7. Camera-dependent state laid out on the tick.** Some games lay out world state around the
+camera on their simulation tick, not on a rendered frame (The Witcher 3: the water, around the
+camera's position). In a held world each camera then sees that state as laid out for wherever the
+camera stood during the last time step; if that pose differs between the pre-roll and the clip's
+steps, one camera changes at the first step only (first_step_ratio over 1.5 on a fixed camera, a band
+in its 1->2 difference map).
+Check: step from two poses alternately and capture a third (`adapters/witcher3/probes/step_view_probe.py`).
+Games: The Witcher 3 (2026-12-04, QC fixer, witcher3-023): every step of a take from one pose, the
+mean of the take's camera positions (setting `step_from`); first_step_ratio of the Novigrad Docks
+clip 1.69 -> 1.24 (camera 00), 1.68 -> 0.98 (camera 16), the water band 3.81 -> 0.74. Other games:
+not looked for.
 
 ### B. Exposure and tone
 
