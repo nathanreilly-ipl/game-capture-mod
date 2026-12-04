@@ -378,6 +378,15 @@ through a horse's neck (2026-11-20). Someone close in front of a lens is not ins
 picture (`npc_tracks.py`'s close_to_camera: Cyberpunk's Kabuki clip, a walker 1.0-1.5 m from two
 cameras for half the clip, QC round 3): an adapter may set `obstacle_front_m` (Cyberpunk 1.5) to
 delete people standing that near in front of a camera, inside its view, at the start of a take.
+The obstacle list itself can be wrong while the scene is right, and then both this policy and
+`npc_tracks.py` see people pop in and out who never moved: Cyberpunk's entity query returns at most
+128 entities (props count) and a different 128 after a step or a pose, so 14 people seemed to appear
+at clip frame 2 of every Cherry Blossom Market take and Kabuki's list held 8-10 people of about 68
+(QC cyberpunk-037/042). Check: the list through a hold, a step, a pose and a shot
+(`adapters/cyberpunk/probes/listing_probe.py`); its count must not change while the world is held.
+Cyberpunk now adds the targeting system's character search, keeps what it listed during the hold,
+and leaves out people seated in a listed vehicle (2026-12-04: Kabuki 68 and Cherry 73 people,
+unchanged through steps, poses and shots; `npc_tracks` pops at Cherry 15 to 4-6).
 
 **E8. The player in the picture, or affecting the scene.** Visible, its collision or AI still
 active. Parked out of sight with streaming kept at the spot; check the "subject visible" health

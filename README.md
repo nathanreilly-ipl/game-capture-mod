@@ -1051,6 +1051,20 @@ PC's bundle>` (50 steps, then nothing to do), the saves copied in, one start and
   between neighbouring sweep poses, most in reflections. 2.4 s per shot instead of 1.9 with 4
   frames (2026-11-22); 8 since 2026-11-24 (between clip frames at Badlands: roughness 0.54/0.44 to
   0.46/0.30, brightness jitter 0.05 to 0.02; 12% more frames per shot).
+- **Bloom off** (adapter setting `bloom`, False since 2026-12-04). The engine's bloom is a
+  screen-space glow of bright pixels, so a light's halo depends on where it sits in the frame: QC
+  rounds 6-7 found a blown-out starburst on a car's headlight in two poses of a Kabuki sweep and not
+  in the others of the same instant (cyberpunk-039). Without it, at the Cherry Blossom Market, the
+  halos around signs and lights go and the frame is 3.7 levels of 255 darker (66.7 to 63.0), the veil
+  the glow laid over it (`probes/options_probe.py`).
+- **People near the rig.** The game's entity query returns at most 128 entities, props included,
+  and a different 128 after each step or pose, so the obstacle list missed most people (Kabuki 8-10
+  of about 68). The session adds the targeting system's character search and keeps everyone it
+  listed during the hold (Kabuki 68, Cherry 73, steady; docs/VISUAL_CHECKS.md E7). With the full
+  crowd listed, the per-shot check now also finds cameras inside or against people it missed before.
+- **Before and after.** `probes/replay_take.py` takes a take again from its own `shots.json` with
+  settings (`--set`) or adapter attributes (`--attr`) changed, for before/after numbers without the
+  camera-rig repository.
 - **Real-time clock.** Video ads, holograms and blinking lights run on the clock the game's own code
   reads, not on the simulation's, so the freeze does not hold them. Our clock plug-in
   (`addons/clock`, `capture_clock.asi` in `bin\x64\plugins`, `install --only clock`) hooks the
