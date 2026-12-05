@@ -8,6 +8,7 @@
 4. camrigs (when its repository is checked out): on an open floor it reproduces the demo rig.
 5. A provider from outside the repository: copied into the queue at submit, run from the copy,
    and refused when the copy's version differs from the submitted one.
+6. A cached scene goes into the rig frame around the ground it was cast from.
 """
 import json
 import os
@@ -101,6 +102,31 @@ def main():
             raise AssertionError("expected a version mismatch")
         except RuntimeError as e:
             print("5 ok: external provider runs from the queue copy; an edit is refused:", str(e)[:70], "...")
+
+        # 6. a cached scene is put in the rig frame around the ground it was cast from, not one asked
+        # again with the game elsewhere (GTA V fell back 1 m low before the take's teleport)
+        from capture import scene as scene_mod
+        from capture.rigs import scene_for
+
+        class Elsewhere:
+            name = "test"
+
+            def ground_point(self, position):
+                return np.array([position[0], position[1], position[2] - 1.0])
+
+            def rig_rotation(self, facing_deg):
+                return np.eye(3)
+
+        loc = dict(LOC, position=[5.0, 5.0, 10.0])
+        xs, ys = np.meshgrid(np.linspace(0, 10, 11), np.linspace(0, 10, 11))
+        floor = np.stack([xs.ravel(), ys.ravel(), np.full(xs.size, 10.0)], axis=1)
+        cache = os.path.join(d, "scenes")
+        os.makedirs(cache)
+        np.savez_compressed(scene_mod.cache_path(cache, loc, None), points=floor,
+                            normals=np.tile([0.0, 0.0, 1.0], (len(floor), 1)), ground=np.array([5.0, 5.0, 10.0]))
+        sc = scene_for(Elsewhere(), loc, None, cache, log=lambda *a: None)
+        assert np.allclose(sc.points[:, 2], 0.0), sc.points[:3]
+        print("6 ok: a cached scene's floor at rig height 0 (its own ground), not 1 m up (the ground asked again)")
 
 
 if __name__ == "__main__":

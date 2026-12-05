@@ -36,7 +36,11 @@ def scene_for(adapter, location, params, scene_dir, log=print):
     from . import scene
     from .providers import Scene
     sc = scene.load_or_capture(adapter, location, scene_dir, params, log=log)
-    origin = adapter.ground_point(location["position"])
+    # the ground the scene's rays were cast from, found with the game at the location. A worker
+    # solves before its take's teleport: asked again then, GTA V found no ground there and fell back
+    # 1 m low, which put every near ring into the ground (capture pool, 2026-12-05: 2 locations declined)
+    ground = sc.get("ground")
+    origin = ground if ground is not None and len(ground) == 3 else adapter.ground_point(location["position"])
     R = adapter.rig_rotation(location.get("facing_deg", 0.0))
     patch = dict(scene.DEFAULTS, **(params or {}))["patch_m"]
     tris = scene.to_rig_frame(scene.patches(sc["points"], sc["normals"], patch), origin, R)
