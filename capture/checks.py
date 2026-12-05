@@ -26,7 +26,8 @@ class PictureCheck:
     2026-11-25), while a pause screen (RDR2: saturation 5-7 against 45-62) differs from both."""
 
     def __init__(self, window=40, min_saturation_ratio=0.35, min_luminance_ratio=0.25, warmup=5,
-                 any_camera_saturation_ratio=0.18, any_camera_luminance_ratio=0.12, camera_warmup=2):
+                 any_camera_saturation_ratio=0.18, any_camera_luminance_ratio=0.12, camera_warmup=2,
+                 gradual_ratio=0.7):
         self.recent = deque(maxlen=window)
         self.by_key = {}
         self.min_sat = min_saturation_ratio
@@ -36,6 +37,7 @@ class PictureCheck:
         self.warmup = warmup
         self.camera_warmup = camera_warmup
         self.window = window
+        self.gradual = gradual_ratio
 
     def check(self, path, key=None):
         """(problems, stats). An empty problem list accepts the frame into the baselines. key: the
@@ -54,9 +56,15 @@ class PictureCheck:
         if base is not None:
             sat = float(np.median([s["saturation"] for s in base]))
             lum = float(np.median([s["luminance"] for s in base]))
-            if st["saturation"] < sat_r * sat:
+            # against the camera's own frames, a pause or loading screen is a sudden drop from its last
+            # accepted frame; a sweep turning step by step towards grey walls or into shade is not
+            # (GTA V, Vinewood corner, 2026-12-05: an inside-out sweep went 19.4, 18.0, 16.9, 15.9 against
+            # a median of 46.1 over its last 40 poses, and the take failed at its 1,998th shot). The
+            # loose check against every camera below still holds for those.
+            last = own[-1] if base is own and own else None
+            if st["saturation"] < sat_r * sat and not (last and st["saturation"] >= self.gradual * last["saturation"]):
                 problems.append("picture grey: saturation %.1f against %.1f recently" % (st["saturation"], sat))
-            if st["luminance"] < lum_r * lum:
+            if st["luminance"] < lum_r * lum and not (last and st["luminance"] >= self.gradual * last["luminance"]):
                 problems.append("picture dark: luminance %.1f against %.1f recently" % (st["luminance"], lum))
         if not problems and own is not None and base is self.by_key.get(key) and len(self.recent) >= self.warmup:
             # also the loose check against every camera (a pause screen in a camera's own history)
