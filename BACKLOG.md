@@ -204,6 +204,16 @@ GTA V Enhanced (fixed cameras before: roughness 0.21-0.90, Vinewood 0.8-1.1% of 
   `hold_step_check.py` runs on 2026-11-23/24, each during its per-step census of people (with and
   without `keep`); without the census the run went through. Takes list obstacles once per clip
   frame and went through. Watch the worker logs for restarts.
+- [x] **RDR2's population adds and takes away people while a take steps** (capture QC of the street
+  wagons take, 2026-12-05: a woman about 40 m out gone at clip frame 65 in four cameras; 0-3 in or out
+  30-38 m out per take). The session holds the density multipliers at 0 every frame and makes everyone
+  within 150 m its own, the walkers sent off again (commands `density`, `keep`; adapter setting
+  `population`, default keep). keep_probe at three places: 11 gone and 11 new over 120 steps with
+  nothing, 0 with keep, the people moving as before (VISUAL_CHECKS E2). Kept people stay deletable (0 of 30
+  listed as owned; a rider deleted with his group of 3). To watch: once in eight releases the game stopped
+  answering right after; the first takes with it in capture QC. Seen while checking: `remove` skips a
+  group whose wagon answers IS_PED_A_PLAYER (`why<n>=... player:Vehicle: <handle>`), most likely RedLua's
+  one object per handle number; it errs on the safe side (the take retakes instead).
 - [ ] **RDR2's obstacle list loses people in some sessions** (VISUAL_CHECKS E2, 2026-12-05). RedLua's
   `allpeds` at times returns a block of the pool twice and leaves others out, the total right (park path
   take: 1629 duplicates in 6901 entries, every clip frame; counts 71/59/69 at clip frames 19-21 while the

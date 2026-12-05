@@ -196,6 +196,34 @@ return function(ctx)
 	-- min/max: the entity's world-axis-aligned box (_GET_ENTITY_WORLD_POSITION_OF_DIMENSIONS;
 	-- GET_MODEL_DIMENSIONS returns zeros here); fwd: its heading, for recovering the oriented box.
 	-- The entities are kept for `remove` until the next obstacles call.
+	-- the entities `keep` made the session's own (by their handle's text), given back by release_kept
+	-- (`keep release`, the session's end). obstacles and remove treat them as the session's own, not a
+	-- game script's: a kept person in a camera may be deleted, as before the keep.
+	local kept, kept_n = {}, 0
+	local function release_kept()
+		for _, e in pairs(kept) do
+			local ref = native.new('Entity', 1)
+			ref[0] = e
+			pcall(native.call, 'ENTITY', 'SET_ENTITY_AS_NO_LONGER_NEEDED', ref)
+		end
+		local n = kept_n
+		kept, kept_n = {}, 0
+		return n
+	end
+	ctx.defer(release_kept)
+	local function is_kept(e)
+		if kept_n == 0 or not e then
+			return false
+		end
+		for _, n in ipairs({ 'GET_PED_INDEX_FROM_ENTITY_INDEX', 'GET_VEHICLE_INDEX_FROM_ENTITY_INDEX' }) do
+			local ok, v = ctx.try('ENTITY', n, e)
+			if ok and v and kept[tostring(v)] then
+				return true, tostring(v)
+			end
+		end
+		return false
+	end
+
 	local listed = {}
 	local obs_pool = nil
 	local function v3s(v) return string.format('%.3f %.3f %.3f', v[0].x, v[0].y, v[0].z) end
@@ -225,7 +253,7 @@ return function(ctx)
 						if kind == 'peds' then
 							label = select(2, ctx.try('PED', 'IS_PED_HUMAN', e)) and 'human' or 'animal'
 						end
-						local mission = select(2, ctx.try('ENTITY', 'IS_ENTITY_A_MISSION_ENTITY', e))
+						local mission = select(2, ctx.try('ENTITY', 'IS_ENTITY_A_MISSION_ENTITY', e)) and not is_kept(e)
 						listed[#listed + 1] = { e = e, kind = label }
 						out[#out + 1] = string.format('o%d=%s|%d|%s|%s|%.4f %.4f', #listed, label, mission and 1 or 0,
 							v3s(mn), v3s(mx), vf[0].x, vf[0].y)
@@ -273,26 +301,36 @@ return function(ctx)
 		end
 	end
 	function handlers.remove(args)
-		local removed, skipped = 0, {}
+		local removed, skipped, why = 0, {}, {}
 		for _, n in ipairs(numbers(args)) do
 			local item = listed[n]
 			if item then
 				local group, seen = {}, {}
 				linked(item.e, item.kind == 'vehicle' and 'vehicle' or 'ped', group, seen)
-				local owned = false
+				local owned, reasons = false, {}
 				for _, e in ipairs(group) do
-					if select(2, ctx.try('ENTITY', 'IS_ENTITY_A_MISSION_ENTITY', e)) and e ~= ped then
+					if select(2, ctx.try('ENTITY', 'IS_ENTITY_A_MISSION_ENTITY', e)) and e ~= ped and not is_kept(e) then
 						owned = true
+						local _, v = ctx.try('ENTITY', 'GET_PED_INDEX_FROM_ENTITY_INDEX', e)
+						reasons[#reasons + 1] = 'script:' .. tostring(e) .. '/' .. tostring(v)
 					end
 				end
 				-- never the player, and never a group containing a script-owned entity
 				for _, e in ipairs(group) do
-					if select(2, ctx.try('PED', 'IS_PED_A_PLAYER', e)) then owned = true end
+					if select(2, ctx.try('PED', 'IS_PED_A_PLAYER', e)) then
+						owned = true
+						reasons[#reasons + 1] = 'player:' .. tostring(e)
+					end
 				end
 				if owned then
 					skipped[#skipped + 1] = tostring(n)
+					why[#why + 1] = string.format('why%d=%d in group: %s', n, #group, table.concat(reasons, ' '))
 				else
 					for _, e in ipairs(group) do
+						local was_kept, key = is_kept(e)
+						if was_kept then
+							kept[key] = nil   -- deleted: nothing to give back
+						end
 						ctx.try('ENTITY', 'SET_ENTITY_AS_MISSION_ENTITY', e, true, true)
 						local ref = native.new('Entity', 1)
 						ref[0] = e
@@ -302,7 +340,9 @@ return function(ctx)
 				end
 			end
 		end
-		return { 'removed=' .. removed, 'skipped=' .. table.concat(skipped, ',') }
+		local out = { 'removed=' .. removed, 'skipped=' .. table.concat(skipped, ',') }
+		for _, w in ipairs(why) do out[#out + 1] = w end
+		return out
 	end
 
 	-- raycast [flags] [per_tick]: line probes for the scene around a location. Reads rays_in.txt in
@@ -390,6 +430,89 @@ return function(ctx)
 			out[#out + 1] = string.format('%s=%d %d %d %d', kind, n, c[1], c[2], c[3])
 		end
 		return out
+	end
+
+	-- keep x y z radius [wander]: every ambient person, animal and vehicle within radius becomes the
+	-- session's own (a mission entity), so the game's population system cannot take it away while the
+	-- world steps; `keep release` gives them back to the game (so does the session's end). A person
+	-- made the session's own stops walking (as in GTA V, gtave-025); wander 1 sends those who were
+	-- walking (over 0.5 m/s, on foot) off again with TASK_WANDER_STANDARD. Answer lines kept_people,
+	-- kept_animals, kept_vehicles, owned (script-owned already, left alone), walking, wandering.
+	-- density 0|1: 0 holds the game's ambient and scenario density multipliers at 0 on every frame
+	-- (nobody new spawns), 1 lets them be. Why: RDR2's population removed and added people 30-45 m out
+	-- while takes stepped (Saint Denis street wagons, 2026-12-05: a woman gone at clip frame 65 in four
+	-- cameras; 0-3 people in or out inside 40 m in each take with a whole obstacle list). GTA V's
+	-- session has the same pair (adapters/gtav: keep, density).
+	local keep_pool = nil
+	function handlers.keep(args)
+		if tostring(args or ''):match('^%s*release') then
+			return { 'released=' .. release_kept() }
+		end
+		local a = numbers(args)
+		local r2 = (a[4] or 150) ^ 2
+		keep_pool = keep_pool or native.new('Entity', 2048)
+		local wander = (a[5] or 0) ~= 0
+		local c = { human = 0, animal = 0, vehicle = 0 }
+		local owned, walking, wandering = 0, 0, 0
+		for _, kind in ipairs({ 'peds', 'vehicles' }) do
+			local count = kind == 'peds' and native.allpeds(keep_pool) or native.allvehicles(keep_pool)
+			for i = 0, count - 1 do
+				-- a pool element is its slot (the next call overwrites it): the index natives give the
+				-- entity's own handle, kept until the release
+				local okv, e
+				if kind == 'peds' then
+					okv, e = ctx.try('ENTITY', 'GET_PED_INDEX_FROM_ENTITY_INDEX', keep_pool[i])
+				else
+					okv, e = ctx.try('ENTITY', 'GET_VEHICLE_INDEX_FROM_ENTITY_INDEX', keep_pool[i])
+				end
+				local player = okv and kind == 'peds' and (e == ped or select(2, ctx.try('PED', 'IS_PED_A_PLAYER', e)))
+				if okv and e and not player and not kept[tostring(e)] then
+					local okp, q = ctx.try('ENTITY', 'GET_ENTITY_COORDS', e, true, true)
+					if okp and q and (q.x - a[1]) ^ 2 + (q.y - a[2]) ^ 2 + (q.z - a[3]) ^ 2 <= r2 then
+						if select(2, ctx.try('ENTITY', 'IS_ENTITY_A_MISSION_ENTITY', e)) then
+							owned = owned + 1
+						elseif ctx.try('ENTITY', 'SET_ENTITY_AS_MISSION_ENTITY', e, true, true) then
+							kept[tostring(e)] = e
+							kept_n = kept_n + 1
+							local label = 'vehicle'
+							if kind == 'peds' then
+								label = select(2, ctx.try('PED', 'IS_PED_HUMAN', e)) and 'human' or 'animal'
+								if (select(2, ctx.try('ENTITY', 'GET_ENTITY_SPEED', e)) or 0) > 0.5
+									and not select(2, ctx.try('PED', 'IS_PED_IN_ANY_VEHICLE', e, false))
+									and not select(2, ctx.try('PED', 'IS_PED_ON_MOUNT', e)) then
+									walking = walking + 1
+									if wander and ctx.try('TASK', 'TASK_WANDER_STANDARD', e, 10.0, 10) then
+										wandering = wandering + 1
+									end
+								end
+							end
+							c[label] = c[label] + 1
+						end
+					end
+				end
+			end
+		end
+		local sample = next(kept)
+		return { 'kept_sample=' .. tostring(sample), 'kept_people=' .. c.human, 'kept_animals=' .. c.animal, 'kept_vehicles=' .. c.vehicle,
+			'owned=' .. owned, 'walking=' .. walking, 'wandering=' .. wandering, 'kept_total=' .. kept_n }
+	end
+
+	local pop_hold = false
+	local PED_DENSITY = { '_SET_AMBIENT_PED_DENSITY_MULTIPLIER_THIS_FRAME', 'SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME',
+		'_SET_AMBIENT_HUMAN_DENSITY_MULTIPLIER_THIS_FRAME', '_SET_AMBIENT_ANIMAL_DENSITY_MULTIPLIER_THIS_FRAME',
+		'_SET_SCENARIO_HUMAN_DENSITY_MULTIPLIER_THIS_FRAME', '_SET_SCENARIO_ANIMAL_DENSITY_MULTIPLIER_THIS_FRAME' }
+	local VEHICLE_DENSITY = { 'SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME', 'SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME',
+		'SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME' }
+	local function hold_population()
+		for _, n in ipairs(PED_DENSITY) do pcall(native.call, 'PED', n, 0.0) end
+		for _, n in ipairs(VEHICLE_DENSITY) do pcall(native.call, 'VEHICLE', n, 0.0) end
+	end
+	function handlers.density(args)
+		pop_hold = (numbers(args)[1] or 1) == 0
+		if pop_hold then
+			hold_population()
+		end
+		return { 'density_held=' .. (pop_hold and '1' or '0') }
 	end
 
 	function handlers.wait(args)
@@ -686,6 +809,9 @@ return function(ctx)
 		frozen = false
 		local last = 0
 		while true do
+			if pop_hold then
+				hold_population()   -- the multipliers last one frame: every frame the world runs
+			end
 			ctx.wait(1)
 			ticks = ticks + 1
 			local dt = ctx.call('MISC', 'GET_FRAME_TIME')
@@ -782,6 +908,9 @@ return function(ctx)
 		tick = tick + 1
 		if tick % 60 == 0 then
 			mark_active()
+		end
+		if pop_hold then
+			hold_population()
 		end
 		if hide_hud then
 			pcall(native.call, 'HUD', 'HIDE_HUD_AND_RADAR_THIS_FRAME')

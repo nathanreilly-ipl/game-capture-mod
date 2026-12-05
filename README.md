@@ -648,6 +648,13 @@ foreground during a take (a lost focus is detected and recovered, see Per-shot c
   entity's heading (falls back to the axis-aligned box near 45 degrees, where it cannot be
   separated). Deleting works while the world is frozen (checked 2026-11-20: a passer-by is gone
   from the next frame, the frozen instant unchanged).
+- **Population held while the take steps** (since 2026-12-05). Left alone, the game removed and
+  added people 40-80 m out between clip frames (a woman gone at clip frame 65 of a Saint Denis take
+  in four cameras; 11 gone and 11 new over 120 steps at three places). The session holds the
+  density multipliers at 0 every frame and makes everyone within 150 m its own for the take, the
+  walkers sent off again (made its own, a walker stops); none gone or new at the three places, as
+  many people moving as before (adapter setting `population`, `probes/keep_probe.py`,
+  VISUAL_CHECKS E2).
 - **Ped heights.** A ped set to height z reads back at z + 1 (its origin is about 1 m above
   its feet), and the ground probe hits the player's own collision; the teleport probes with
   collision off and sets the ground height itself, so a held player stands on the ground.

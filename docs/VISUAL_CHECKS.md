@@ -378,6 +378,16 @@ Games: GTA V, 2026-11-23: with the multipliers at 0 the game still removed 5 peo
 within 150 m over 30 steps at Vinewood (50-130 m out). The session now makes everyone within
 `keep_radius` (150 m) its own for the take (command `keep`) and gives them back at the end: 0
 people gone, 1 car at the 150 m edge; the Vinewood retake has no person popping.
+RDR2, 2026-12-05: nothing held the population while a take stepped. The Saint Denis street wagons take
+lost a woman about 40 m out at clip frame 65 in four cameras (beyond the 40 m obstacle list, which was
+whole in that session), and the takes with a whole list had 0-3 people appearing or vanishing 30-38 m out
+in 120 clip frames. `adapters/rdr2/probes/keep_probe.py` (120 steps of 1/30 s after 45 pre-roll, two
+listings per step joined by position): with nothing, 6 gone and 11 new within 57 m at street wagons, 3 and
+2 gone within 77 m at the plaza corner and Valentine's main street; the density multipliers at 0 every
+frame alone, 0, 0 and 1 (61 m); with the session's `keep` as well (everyone within 150 m made its own,
+the walkers sent off again: made its own, a walker stops, the people moving 40% -> 28%), 0 at all three
+with the people moving as before (34% -> 34%, 32% -> 36%, 31% -> 29%). The adapter holds it so for every
+take (setting `population`, default keep; recorded in the take).
 Not every `npc_tracks.py` pop is in the pictures: in RDR2 the obstacle list itself loses people. Saint
 Denis park path take (2026-12-04): 71 people listed at clip frame 19, 59 at 20, 69 at 21, 57 at 50, 50
 at 52 (batches of "vanishes" and "appears" at the same spots); the man behind the fence at 11.97 m,

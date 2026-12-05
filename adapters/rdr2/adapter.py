@@ -47,6 +47,22 @@ Settings (job settings "adapter"):
     park_height   metres to park the hidden player above the location during a take (10; 0 =
                   stay at the spot). Measured 2026-11-20: 200 m costs no render detail; in Rhodes
                   10, 30 and 200 m did not change the number of people near the spot
+    population    what holds the game's population while a take steps. keep (the default): the
+                  density multipliers at 0 on every frame the world runs, everyone within keep_radius
+                  (150 m) of the first camera the session's own (mission entities, given back at the
+                  end; obstacles and remove still treat them as deletable), and those walking on foot
+                  sent off again (TASK_WANDER_STANDARD: made the session's own, walkers stop, the
+                  people moving 40% -> 28%); density: the multipliers alone; off: neither. Measured
+                  2026-12-05 (probes/keep_probe.py, 120 steps of 1/30 s after 45 pre-roll): with
+                  nothing, people went and came 40-80 m out (Saint Denis street wagons 6 gone and 11
+                  new within 57 m; plaza corner 3 gone and Valentine main street 2 gone within 77 m;
+                  in a take: a woman about 40 m out gone at clip frame 65 in four cameras); density
+                  alone 0, 0 and 1 (gone at 61 m); keep 0 at all three, the people moving 34% -> 34%,
+                  32% -> 36%, 31% -> 29%, animals and vehicles as before. The take records it
+                  (population: held, kept). Checked live: kept people listed as not owned (0 of 30)
+                  and deleted with their group (a rider: 3). Once in eight releases the game stopped
+                  answering right after (the next teleport, 2026-12-05 08:21); the worker restarts a
+                  game that goes quiet
     lock_white_point  with DLSS 5 installed (OptiScaler.asi in the game folder), hold its white point
                   for the take at what its meter settled on for the first shot, after the exposure
                   lock (True). Left on automatic it meters every view: in Saint Denis, 2026-11-22,
@@ -82,7 +98,8 @@ def game_dir():
 A = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]])
 
 DEFAULTS = {"settle": 40, "step_scale": 0.03, "first_settle": 90, "clock_ms_per_minute": 60000, "clock_settle": 240, "park_height": 10.0,
-            "lock_white_point": True, "weather": "HIGHPRESSURE", "step_view": "first"}
+            "lock_white_point": True, "weather": "HIGHPRESSURE", "step_view": "first", "population": "keep",
+            "keep_radius": 150.0}
 
 
 def _rz(deg):
@@ -142,6 +159,8 @@ class RDR2Adapter(Adapter):
         self._parked_from = None
         self.dlss5 = OptiScalerLive(game_dir())   # DLSS 5, if installed there
         self.white_point = None    # DLSS 5's white point held for the take, if any
+        self.kept = None           # what `keep` answered when the world was first held
+        self.population_held = None   # the population setting in force for the take (density, keep)
 
     # --- lifecycle -------------------------------------------------------------------------
     def _running(self):
@@ -201,6 +220,12 @@ class RDR2Adapter(Adapter):
             out["clock_ms_per_game_minute"] = int(self.settings["clock_ms_per_minute"])
         if getattr(self, "weather", None):
             out["weather"] = self.weather
+        if self.population_held:
+            out["population"] = {"held": self.population_held}
+            if self.kept:
+                out["population"]["kept"] = {k: int(self.kept.get(k) or 0) for k in (
+                    "kept_people", "kept_animals", "kept_vehicles", "owned", "walking", "wandering")}
+                out["population"]["keep_radius_m"] = float(self.settings["keep_radius"])
         return out
 
     # --- conventions -----------------------------------------------------------------------
@@ -352,6 +377,17 @@ class RDR2Adapter(Adapter):
         self.sess.cmd("wait", self.settings["first_settle"])
         self.sess.cmd("exposure", "lock")
         self.exposure_locked = True
+        mode = self.settings.get("population") or "off"
+        self.kept, self.population_held = None, None
+        if mode in ("density", "keep"):
+            # the game's population neither adds nor takes away anyone while the take steps: its
+            # density multipliers at 0 every frame the world runs (see the module notes, population)
+            self.sess.cmd("density", 0)
+            self.population_held = mode
+        if mode == "keep" and float(self.settings.get("keep_radius") or 0) > 0:
+            # ...and everyone around the rig the session's own, the walkers sent off again
+            p = first_shot["pos"]
+            self.kept = self.sess.cmd("keep", "%.3f %.3f %.3f %.1f 1" % (p[0], p[1], p[2], float(self.settings["keep_radius"])))
         if self.settings.get("lock_white_point") and os.path.exists(os.path.join(self.dlss5.folder, "OptiScaler.asi")):
             # DLSS 5's automatic white point follows each view like an auto-exposure: hold what it
             # settled on for this first shot (adapters/common/optiscaler_live.py)
@@ -480,6 +516,13 @@ class RDR2Adapter(Adapter):
                 self.sess.cmd("clockrate", self.clock_rate0)
                 self.clock_rate0 = None
         finally:
+            if self.population_held:
+                try:
+                    if self.population_held == "keep":
+                        self.sess.cmd("keep", "release")
+                    self.sess.cmd("density", 1)
+                except Exception:   # noqa: BLE001 -- the session's end gives them back as well
+                    pass
             self.sess.cmd("unfreeze")
             self.frozen = False
             if self.white_point is not None:
