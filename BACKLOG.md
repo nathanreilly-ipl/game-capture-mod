@@ -224,6 +224,24 @@ GTA V Enhanced (fixed cameras before: roughness 0.21-0.90, Vinewood 0.8-1.1% of 
   step. To try: a fresh buffer per call and the union of 2-3 calls deduplicated by position (a Lua change:
   tell the pool before `install --only scripts`), or `GET_PED_NEARBY_PEDS` as a second source; then a
   take whose npc_tracks has no gaps at people the pictures show.
+- [ ] **RDR2's far terrain switches detail with the views a clip frame shoots** (VISUAL_CHECKS E5,
+  capture QC of the farm yard cattle take, 2026-12-05). A mountain knob on camera 13's horizon (box
+  0.08,0.08,0.04,0.07) is a dark low shape or a pale outcrop: pale in 49 of 120 clip frames of
+  far_temporal_13 and 37 of near_temporal_13 (shot right after it; every clip frame pale in near is pale in
+  far; `tools/region_series.py`: 77.1 or 81.3 levels, nothing between). Not the shot order (camera 13 always
+  29th of 128-130, after far_freecam_13), the time since the step, the step's ticks or their parity.
+  `adapters/rdr2/probes/lod_probe.py` at the place: (1) 40 steps, after each camera 13 far and near, every
+  5th step the opposite camera (29) and 13 again: pale in 5 of 40, and in 4 of the 8 looks away camera 13
+  went from dark to pale within the held instant, stayed pale into the next step, and was dark the step
+  after; (2) the opposite camera before every step: pale in 0 of 30; `SET_HD_AREA` 3000 m at the rig:
+  1 of 30 (and pale at the start); `LOAD_SCENE_START_SPHERE` refused its radius (RedLua: "Any expected").
+  So it follows the views shot, not world time, and a take's ~130 views in every direction per clip frame
+  bring it about 10x as often as 4: most likely the streamer swapping the ridge's model under memory
+  pressure, the decision taken while the world runs. The Saint Denis saloon street take has tiny far pops
+  on the same clip frames in four cameras (26/27; 2 blocks each), maybe the same. To try: the game's
+  streaming memory (a larger pool, if a setting or a launch option has one), the same probe replaying a
+  whole clip frame's 130 views between steps to reproduce the take's rate, then `SET_FOCUS_POS_AND_VEL`
+  towards the horizon or a longer step settle; `LOAD_SCENE_START_SPHERE` with its radius as an integer.
 - [ ] **Aliasing**, slight in general and in the far background (Legion Square, right edge near
   the truck, camera 00). The game runs DLSS under Proton (nvngx_dlss loaded, settings.xml DLAA,
   sharpening 0.8). Options: sharpening 0; rendering 3840x2160 and scaling down.

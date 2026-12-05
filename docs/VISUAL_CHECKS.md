@@ -442,6 +442,14 @@ levels from clip frame to clip frame.
 Check: `temporal_flicker.py` pops and map on the far background (`--size 960x540`); the held spread
 map (detail does not switch in a held world).
 Games: GTA V Vinewood: the pops found were palm shadows (D3) rather than detail switching (open).
+RDR2 farm yard cattle take (capture QC, 2026-12-05): a mountain knob on camera 13's horizon is a dark
+low shape or a pale outcrop from clip frame to clip frame (pale in 49 of 120 in far_temporal_13, 37 in
+near_temporal_13, every one of those also pale in far; `region_series.py` 77.1 or 81.3, nothing between;
+`temporal_flicker.py` pops at the same box in 11 and 8 clip frames). It follows the views shot, not the
+world's time: with `adapters/rdr2/probes/lod_probe.py` at the place, looking at the opposite camera and
+back turned it pale within a held instant in 4 of 8 tries, pale lasted into the next step and was gone
+the step after; with only 3-4 views per step it came in 0-5 of 30-40 steps against 41% of a take's clip
+frames (about 130 views each), and `SET_HD_AREA` did not hold it (open, BACKLOG).
 Cyberpunk Badlands (QC round 10, cyberpunk-071): the gas station across the road turned into a black
 block (a far proxy) in camera 16 for one clip frame, at 8 in round 10 and at 4 and 23 in a replay, back
 the next clip frame; cause not found (not the neutral look-up, not devices off). `temporal_flicker.py`'s
