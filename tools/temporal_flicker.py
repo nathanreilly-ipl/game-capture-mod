@@ -23,7 +23,10 @@ speed leave only their edges); flicker, which changes and changes back, does not
     brightness_blips single clip frames whose whole-frame brightness (over the pixels that hardly
                      change) is over STEP_FLAG levels off the clip's median while the clip frames on either
                      side are within half of that: an exposure or light blip of one frame that comes back,
-                     not a switch (GTA V's Vinewood camera 16, QC round 3: +1.2-1.6 at 5, 24, 26, 30)
+                     not a switch (GTA V's Vinewood camera 16, QC round 3: +1.2-1.6 at 5, 24, 26, 30).
+                     Steps and blips are over the pixels that hardly change in any clip frame; for a
+                     camera that moves (under 2% of the pixels stay alike: level_pixels) each step is
+                     over the pixels its two clip frames share, and the levels are their running sum
     pops             things that appear, vanish or change form in one step while the steps before
                      and after are calm there and around it: a person or car popping in or out, a
                      level of detail switching, a shadow or reflection jumping (a moving limb next to
@@ -168,16 +171,30 @@ def measure(shots):
     # own set made a moving camera's first frame (whose set held every edge the later ones drop) read
     # 4-8 levels off the rest: a "blip" at the first clip frame of every moving camera in every game
     # (QC rounds of 2026-12-02, gtave-005/029, rdr2-010), which the capture log's whole-frame
-    # luminance does not show. Where too few pixels stay in the common set (under 2%), each frame's own.
+    # luminance does not show. A camera that moves keeps too few pixels in the common set (under 2%: the
+    # ST-DM moving and spacetime cameras, 0-0.9% at Valentine's farm track, 2026-12-05); its steps are
+    # measured each over the pixels its two clip frames share, and its levels are their running sum.
+    # Each frame's own set against clip frame 1 made the same first-frame blip again (rdr2 capture QC
+    # of that take: +2.6 to +5.7 levels into clip frame 2 on all four, the capture log's luminance
+    # 74.53, 74.46, 74.57 and 69.56, 69.45, 69.05).
     gs = [f.mean(axis=2) for f in fs]
     common = (g0 > 20) & (g0 < 220)
     for g in gs:
         common &= np.abs(g - g0) < 0.25 * g0
-    lv = []
-    for g in gs:
-        m = common if common.mean() >= 0.02 else (g0 > 20) & (g0 < 220) & (np.abs(g - g0) < 0.25 * g0)
-        lv.append(float(g[m].mean()) if m.any() else float(g.mean()))
-    dl = [lv[i + 1] - lv[i] for i in range(len(lv) - 1)]
+    if common.mean() >= 0.02:
+        lv = [float(g[common].mean()) if common.any() else float(g.mean()) for g in gs]
+        dl = [lv[i + 1] - lv[i] for i in range(len(lv) - 1)]
+    else:
+        dl = []
+        for a, b in zip(gs, gs[1:]):
+            # symmetric in the two frames: a bound on a alone keeps a bright pixel going dark and leaves out
+            # the same pixel going bright (-0.6 levels a step on the moving camera's foliage)
+            mid_ = (a + b) / 2
+            m = (a > 20) & (a < 220) & (b > 20) & (b < 220) & (np.abs(b - a) < 0.25 * mid_)
+            dl.append(float(b[m].mean() - a[m].mean()) if m.any() else float(b.mean() - a.mean()))
+        lv = [float(gs[0].mean())]
+        for v in dl:
+            lv.append(lv[-1] + v)
     med = float(np.median(np.abs(dl))) if dl else 0.0
     step_flags = [{"to_clip_frame": frames[i + 1], "levels": round(v, 3)} for i, v in enumerate(dl)
                   if abs(v) > STEP_FLAG and abs(v) > 3 * med]

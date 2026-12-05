@@ -1,4 +1,5 @@
-"""The QC tools on made-up data (no game): tools/npc_tracks.py flags what it should and nothing else.
+"""The QC tools on made-up data (no game): tools/npc_tracks.py and tools/temporal_flicker.py flag what they
+should and nothing else.
 
     uv run --project . python tests/test_qc_tools.py
 """
@@ -10,6 +11,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "tools"))
 import npc_tracks  # noqa: E402
+import temporal_flicker  # noqa: E402
 
 
 def thing(i, kind, x, y, z=0.0):
@@ -87,5 +89,34 @@ def main():
           "the reach's edge listed, not flagged; two people inside each other flagged, two touching listed in contacts; each flag with the cameras that show it (%s)" % rep["flag_counts"])
 
 
+def flicker():
+    """temporal_flicker's brightness steps: a camera panning over a steady scene has none (no pixel stays
+    alike through its clip, so each step is measured over the pixels its two frames share); a fixed camera
+    whose whole frame steps 3 levels at clip frame 6 is flagged there."""
+    import numpy as np
+    from PIL import Image
+    rng = np.random.default_rng(7)
+    scene = np.kron(rng.integers(30, 210, (30, 60)), np.ones((32, 32))).astype(np.float32)   # 960x1920, 32-px blocks
+    tmp = tempfile.mkdtemp()
+
+    def shots(name, frames):
+        out = []
+        for i, f in enumerate(frames, 1):
+            path = os.path.join(tmp, "%s_%02d.png" % (name, i))
+            Image.fromarray(np.repeat(np.clip(f, 0, 255).astype(np.uint8)[..., None], 3, axis=2)).save(path)
+            out.append((i, path))
+        return out
+
+    pan = temporal_flicker.measure(shots("pan", [scene[:540, 4 * i: 4 * i + 960] for i in range(40)]))[0]
+    assert pan["level_pixels"] < 0.02, pan["level_pixels"]                  # the pairwise path (4 px a clip frame, 160 in all)
+    assert not pan["brightness_step_flags"] and not pan["brightness_blips"], pan
+    assert max(abs(v) for v in pan["brightness_steps"]) < 0.3, pan["brightness_steps"]
+    fixed = temporal_flicker.measure(shots("fix", [scene[:540, :960] + (3.0 if i >= 5 else 0.0) for i in range(14)]))[0]
+    assert [f["to_clip_frame"] for f in fixed["brightness_step_flags"]] == [6], fixed["brightness_step_flags"]
+    print("2 ok: temporal_flicker: a panning camera over a steady scene has no brightness step or blip (largest %.3f "
+          "levels); a fixed camera's 3-level step is flagged at its clip frame" % max(abs(v) for v in pan["brightness_steps"]))
+
+
 if __name__ == "__main__":
     main()
+    flicker()

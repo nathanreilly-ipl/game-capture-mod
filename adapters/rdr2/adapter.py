@@ -41,7 +41,9 @@ Settings (job settings "adapter"):
                   frame-1 flash and the 8-20% exposure drift over the fixed cameras of the plaza,
                   theater and Valentine takes of 2026-12-04. With the relock (the same probe through
                   the adapter): after 45 pre-roll steps 48.22 -> 48.22 over 200 views, 48.24 after 327
-                  more, then 48.23-48.28 over 5 steps
+                  more, then 48.23-48.28 over 5 steps. The first take with it (Valentine farm track,
+                  2026-12-05): the 126 fixed cameras drift at most 0.47 levels over 120 clip frames
+                  (11-29 before), the first step at most 0.11, the largest 0.26 (6-11 before)
     park_height   metres to park the hidden player above the location during a take (10; 0 =
                   stay at the spot). Measured 2026-11-20: 200 m costs no render detail; in Rhodes
                   10, 30 and 200 m did not change the number of people near the spot
