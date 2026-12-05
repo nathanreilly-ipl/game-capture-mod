@@ -81,6 +81,33 @@ def main():
         os.environ.pop("CAPTURE_INSTANCE", None)
     print("2 ok: config.game() under CAPTURE_INSTANCE=2 gives the instance's folders and no display")
 
+    # 3: a game process found by its environment stays found when the environment becomes unreadable
+    import subprocess
+    from capture.host import proton
+    os.environ["CAPTURE_HOST"] = os.path.join(TMP, "host")
+    os.environ["CAPTURE_INSTANCE"] = "3"
+    procs = [subprocess.Popen(["bash", "-c", 'exec -a "C:\\\\Games\\\\Fake.exe" sleep 30']) for _ in range(2)]
+    real = proton._instance_of
+    try:
+        time.sleep(0.3)
+        first, second = procs[0].pid, procs[1].pid
+        readable = {first: 3, second: 4}                                 # the second is another instance's
+        proton._instance_of = lambda pid: readable.get(pid, 0)
+        assert proton.pids("Fake.exe") == [first], proton.pids("Fake.exe")
+        proton._instance_of = lambda pid: -1                             # environments unreadable now
+        assert proton.pids("fake.exe") == [first], proton.pids("fake.exe")   # remembered; the other never was ours
+        procs[0].kill()
+        procs[0].wait()
+        assert proton.pids("Fake.exe") == []
+        assert json.load(open(proton._known_file(3, "Fake.exe"))) == []  # forgotten once it is gone
+    finally:
+        proton._instance_of = real
+        for p_ in procs:
+            p_.kill()
+        os.environ.pop("CAPTURE_INSTANCE", None)
+    print("3 ok: pids() keeps a game process it found by its environment once the environment is unreadable "
+          "(pid and start time); never one it did not find; forgets it when it ends")
+
 
 if __name__ == "__main__":
     try:

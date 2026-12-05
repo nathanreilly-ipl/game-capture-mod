@@ -303,12 +303,51 @@ def _instance_of(pid):
     return 0
 
 
+def _start_time(pid):
+    """When the process started (clock ticks since boot, /proc/<pid>/stat field 22: readable when its
+    environment is not), so a remembered pid taken over by another process does not count."""
+    try:
+        with open("/proc/%d/stat" % pid, "rb") as f:
+            return int(f.read().rsplit(b")", 1)[1].split()[19])
+    except (OSError, IndexError, ValueError):
+        return None
+
+
+def _known_file(k, exe_name):
+    return os.path.join(host_dir(), "pids", "%d_%s.json" % (k, exe_name.lower()))
+
+
+def _known(k, exe_name):
+    try:
+        with open(_known_file(k, exe_name), encoding="utf-8") as f:
+            return {tuple(v) for v in json.load(f)}
+    except (OSError, ValueError, TypeError):
+        return set()
+
+
+def _remember(k, exe_name, stored, mine, alive):
+    """Keep the (pid, start) of the instance's game processes that are still running, written only
+    when that changes."""
+    keep = {v for v in stored | mine if v in alive}
+    if keep != stored:
+        path = _known_file(k, exe_name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(sorted(keep), f)
+        os.replace(path + ".tmp", path)
+
+
 def pids(exe_name):
     """Processes of ours whose program is this Windows exe (Wine keeps the exe's Windows path as
     the process's first argument), of this process's game instance only: two instances of one game
-    on a node must not take each other's process for their own."""
+    on a node must not take each other's process for their own. A process once found by its
+    environment is remembered (pid and start time): Cyberpunk's environment became unreadable about
+    two hours into a QC fix job (Permission denied, 2026-12-05), and the game was no longer found,
+    so no probe reached it and launch --close could not close it."""
     found = []
     k = instances.current()
+    known = _known(k, exe_name)
+    alive, mine = set(), set()
     for pid in _own_pids():
         try:
             with open("/proc/%d/cmdline" % pid, "rb") as f:
@@ -316,8 +355,18 @@ def pids(exe_name):
         except OSError:
             continue
         if arg0.replace("\\", "/").rsplit("/", 1)[-1].lower() == exe_name.lower() and (":" in arg0 or "\\" in arg0):
-            if _instance_of(pid) == k:
+            key = (pid, _start_time(pid))
+            alive.add(key)
+            inst = _instance_of(pid)
+            if inst == k:
                 found.append(pid)
+                mine.add(key)
+            elif inst == -1 and key in known:      # ours before its environment became unreadable
+                found.append(pid)
+    try:
+        _remember(k, exe_name, known, mine, alive)
+    except OSError:
+        pass
     return found
 
 

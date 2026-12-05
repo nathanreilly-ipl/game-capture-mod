@@ -1092,6 +1092,11 @@ PC's bundle>` (50 steps, then nothing to do), the saves copied in, one start and
   (2026-12-04, QC cyberpunk-049): the light near the camera settles over about 600 frames, not 120
   (`probes/first_step_probe.py`; docs/VISUAL_CHECKS.md D1). Such shots take about 15 s instead of 7;
   the fixer estimated a 30-clip-frame ST-DM clip at about 27 min instead of 11 (not measured over a take yet).
+  Since QC round 9 (2026-12-05) every clip shot gets the same history, whatever came before it in
+  the clip frame (docs/VISUAL_CHECKS.md D4: the shot order changed where the moving camera crossed
+  the +-180 degree wrap and showed as brightness steps at clip frames 12 and 20): 600 frames at the
+  step view after a step (`step_settle`), 30 looking up from the shot's position (`neutral_frames`),
+  420 at the shot (`settle_far` for every clip shot). A clip frame takes about 80 s (was 48).
 - **Exposure.** Auto-exposure adapts to every view, so along the first near sweep the whole frame's
   brightness went up and down. A take is now locked to the exposure of its first shot through the
   engine option `Rendering/ForcedExposureAvgLum` (found by bisection; adapter setting

@@ -343,6 +343,16 @@ open).
 
 **D4. History carried between cameras.** An upscaler's edit cache or frame generation reuses
 another view's frame: OptiScaler's edit cache off, frame generation off (all games).
+In a clip the order of a clip frame's shots matters in a path-traced game: `capture/shots.py` sorts
+playing cameras by their angle round the rig centre, so a moving camera that crosses the +-180 degree
+wrap changes the order for a run of clip frames (Cyberpunk's ST-DM rigs: clip frames 12-19).
+Cyberpunk's picture keeps what the camera rendered before a cut for over 420 frames (`order_probe`:
+1.135 levels after different predecessors against 0.45 between repeats), so the order showed as
+brightness steps at 12 and 20 (cyberpunk-014, -049). Check: a camera's brightness steps at the clip
+frames where the capture log's shot order changes. Cyberpunk's fix (QC round 9, 2026-12-05): every
+clip shot gets the same history (`step_settle` 600 frames at the step view, `neutral_frames` 30
+looking up from the shot's position, `settle_far` 420 at the shot); in a Cherry Blossom replay the
+steps at 12 and 20 were gone and camera 00's first-step ratio fell from 2.49 to 1.03.
 
 **D5. Aliasing.** Edges and far detail crawl. Check what anti-aliasing the game really runs on the
 machine: on Linux GTA V Enhanced runs DLSS (DLAA, nvngx_dlss loaded, sharpening 0.8) and its far
