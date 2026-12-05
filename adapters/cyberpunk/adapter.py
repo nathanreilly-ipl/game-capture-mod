@@ -266,6 +266,15 @@ Settings (job settings "adapter"):
                     Cherry clip, clip frames 1-4 (probes/replay_take.py): people listed at clip frames 1/2 and those
                     first listed at 2 (tools/npc_tracks.py pops): round 10 63/73, 10 pops; four sides 75/79, 4 pops;
                     eight sides 86/88, 2 pops (33 and 35 m out, near the 40 m reach)
+    glitch_recheck  frames before a fixed clip camera is shot again in the same instant when its shot differs from its
+                    last clip frame in 12 or more 6x6 blocks (of 480x270) by over 24 levels; the shot closer to the
+                    last clip frame is kept, both counts logged (glitch_recheck in the capture log) (420; 0: off).
+                    QC round 10, cyberpunk-071: Badlands' gas station canopy and front a black block in camera 16 for
+                    one clip frame (round 10 at 8, 39 blocks in temporal_flicker's glitches; a replay at 4, 37)
+    glitch_region   [x, y, w, h] (fractions of the frame): only this part of a fixed camera's picture is compared for
+                    glitch_recheck (none: all of it); for probing one place
+    glitch_clock_frames  when the shot again (glitch_recheck) is the same, frames the real-time clock runs with the
+                    world held before a third shot (30; 0: none); the clock's lead is taken off the next steps
     clock_carry     take what the held clock crept since the last step off the next step (True). Held at
                     clock_scale, the clock still runs 1/5,000 of real time, and a clip frame of three cameras
                     holds the world about 76 s, so screens and holograms moved about 15 ms on top of every
@@ -305,7 +314,8 @@ DEFAULTS = {"settle": 120, "first_settle": 240, "clock_settle": 240, "park_depth
             "lock_exposure": "meter", "meter_views": 7, "accumulate": 8, "accumulate_gap": 4, "hold_clock": True, "clock_scale": 0.0002, "lock_white_point": True,
             "bloom": False, "restir_gi": False, "settle_far": 420, "far_m": 0.5, "far_deg": 15.0,
             "step_settle": 600, "neutral_frames": 30, "clock_carry": True,
-            "census_m": 25.0}
+            "census_m": 25.0, "glitch_recheck": 420,
+            "glitch_clock_frames": 30}
 
 
 def _rz(deg):
@@ -362,6 +372,8 @@ class CyberpunkAdapter(Adapter):
         self.engine_options = {}   # engine options set for the session (setting engine_options), as the game reads them back
         self._pose_fix = np.zeros(3)   # a steady offset of the rendered camera, made up for (recover)
         self.clock_held = False    # the real-time clock held by our clock plug-in
+        self._clock_extra = 0.0    # real seconds the clock ran with the world held (glitch_clock_frames): clock_carry
+        self._last_clip = {}       # per clip camera, its last shot (pose, 480x270 picture): glitch_recheck
         self._held_since = None    # when the clock was last held (time.time()): it creeps at clock_scale since
         self.last_clock_share = 1.0   # the share of the last step the held clock moved (clock_carry)
         self.clock = None          # what the clock plug-in last answered
@@ -690,6 +702,7 @@ class CyberpunkAdapter(Adapter):
         if not self.subject_hidden:
             self.hide_subject(True)
         s = first_shot
+        self._last_clip = {}
         self._time_ahead = 0.0
         self._stepped, self._steps_taken = False, 0
         self._pose(s["pos"], s["right"], s["fwd"], s["up"], s["vfov_deg"])
@@ -802,6 +815,8 @@ class CyberpunkAdapter(Adapter):
         self._pose(shot["pos"], shot["right"], shot["fwd"], shot["up"], shot["vfov_deg"])
         self._shot_since_pose = False
         self._clip_shot = shot.get("kind") not in FROZEN_KINDS
+        name = str(shot.get("name") or "")
+        self._cam_key = name.split("_", 1)[1] if name[:1] == "t" and "_" in name else None
         if self._steps_taken and self._clip_shot and self.settings.get("step_settle"):
             # a clip's camera after time steps: settle_far whatever camera came before it (Settle: the shot
             # order of a clip frame changes, so a near or far predecessor would change its light)
@@ -839,6 +854,21 @@ class CyberpunkAdapter(Adapter):
         if far:
             settle = max(settle, int(self.settings.get("settle_far") or 0))
         self._jumped = False
+        r, scale, rendered = self._shoot_to(path, settle)
+        recheck = self._recheck(path)
+        self.last_size = [int(v) for v in self.settings["output_size"]]
+        info = {"width": self.last_size[0], "height": self.last_size[1], "rendered_size": rendered,
+                "crop_scale": round(scale, 6), "settle_frames": settle, "health": {"problems": self._problems(r)}}
+        if recheck:
+            info["glitch_recheck"] = recheck
+        for k in ("rendered_pos", "rendered_fwd", "rendered_up", "rendered_fov", "sim_time", "player"):
+            if k in r:
+                info[k] = r[k]
+        return info
+
+    def _shoot_to(self, path, settle):
+        """A shot after `settle` frames (accumulate frames averaged), cut to the asked field of view and written to
+        path. Returns (the session's answer, crop scale, rendered size)."""
         r = self.sess.cmd("shoot", settle, "shot", timeout=180)
         more = []
         for i in range(max(1, int(self.settings.get("accumulate") or 1)) - 1):
@@ -847,13 +877,94 @@ class CyberpunkAdapter(Adapter):
         if more:
             self._average(self._file(r["file"]), more)
         scale, rendered = self._finish(self._file(r["file"]), path, self._pose_asked[4])
-        self.last_size = [int(v) for v in self.settings["output_size"]]
-        info = {"width": self.last_size[0], "height": self.last_size[1], "rendered_size": rendered,
-                "crop_scale": round(scale, 6), "settle_frames": settle, "health": {"problems": self._problems(r)}}
-        for k in ("rendered_pos", "rendered_fwd", "rendered_up", "rendered_fov", "sim_time", "player"):
-            if k in r:
-                info[k] = r[k]
-        return info
+        return r, scale, rendered
+
+    GLITCH_JUMP, GLITCH_BLOCKS = 24.0, 12   # levels of 255 at 480x270; 6x6 blocks with 15% of their pixels over it
+
+    def _glitch_blocks(self, a, b):
+        """6x6 blocks (of 480x270 pictures) where a differs from b by over GLITCH_JUMP in 15% of the pixels. The gas
+        station's drop-out is not darker on the whole (the desert behind shows: 132 against 125 levels), so nothing
+        here tells it from a person moving close by (Badlands' smoker: 12-56 blocks between clip frames)."""
+        d = np.abs(a - b).mean(axis=2) > self.GLITCH_JUMP
+        h, w = d.shape
+        return int((d[: h - h % 6, : w - w % 6].reshape(h // 6, 6, w // 6, 6).mean(axis=(1, 3)) > 0.15).sum())
+
+    def _recheck(self, path):
+        """A fixed clip camera (the same pose as at its last clip frame) whose shot differs from that clip frame in
+        GLITCH_BLOCKS or more blocks is shot again in the same held instant after glitch_recheck frames, and the shot
+        closer to the last clip frame is kept (QC round 10, cyberpunk-071: Badlands' gas station canopy and front were
+        a black block in camera 16 for one clip frame, in round 10 at clip frame 8 and in a replay at 4). A real change
+        (a walker close by) shows in both shots alike, so it is kept either way. Returns what it did, or None."""
+        n = int(self.settings.get("glitch_recheck") or 0)
+        key = getattr(self, "_cam_key", None)
+        if n <= 0 or not self._clip_shot or key is None:
+            return None
+        from PIL import Image
+        pos, fwd = self._pose_asked[0], self._pose_asked[2]
+
+        region = self.settings.get("glitch_region")
+
+        def small(p):
+            with Image.open(p) as img:
+                a = np.asarray(img.convert("RGB").resize((480, 270), Image.BOX), dtype=np.float32)
+            if region:
+                x, y, w, h = (float(v) for v in region)
+                a = a[int(y * 270): int((y + h) * 270), int(x * 480): int((x + w) * 480)]
+            return a
+        cur = small(path)
+        prev = self._last_clip.get(key)
+        self._last_clip[key] = {"pos": pos, "fwd": fwd, "img": cur}
+        if prev is None or np.linalg.norm(prev["pos"] - pos) > 0.001 or float(np.dot(prev["fwd"], fwd)) < 0.99999:
+            return None
+        first = self._glitch_blocks(cur, prev["img"])
+        if first < self.GLITCH_BLOCKS:
+            return None
+        again = path + ".again.bmp"
+        self._shoot_to(again, n)
+        alt = small(again)
+        second = self._glitch_blocks(alt, prev["img"])
+        out = {"blocks_first": first, "blocks_again": second, "frames": n,
+               "between": self._glitch_blocks(cur, alt)}
+        run = int(self.settings.get("glitch_clock_frames") or 0)
+        if second >= self.GLITCH_BLOCKS and out["between"] < self.GLITCH_BLOCKS and run > 0 and self.clock_held:
+            # the same after n more frames: the gas station's black block stayed 420 frames (Badlands replay, clip
+            # frame 7, 2026-12-05) and was gone at the next clip frame, after a step. So the real-time clock runs
+            # `run` frames with the world held (what streams on it catches up), is held again, and the instant shot
+            # once more; the clock's lead is taken off the next steps (clock_carry)
+            t0 = time.time()
+            if self._held_since is not None:
+                self._clock_extra += float(self.settings["clock_scale"]) * (t0 - self._held_since)
+            asked = self._pose_asked
+            sh = getattr(self, "_meter_view", None)
+            if sh is not None:
+                # auto-exposure runs with the clock: it sees the view it was metered at, as during a step
+                self._pose(sh["pos"], sh["right"], sh["fwd"], sh["up"], sh["vfov_deg"])
+            self._hold_clock(False)
+            self.sess.cmd("wait", run, timeout=60 + run / 5.0)
+            self._hold_clock(True)
+            self._clock_extra += time.time() - t0
+            self._pose(*asked)
+            third = path + ".third.bmp"
+            self._shoot_to(third, n)
+            alt3 = small(third)
+            blocks3 = self._glitch_blocks(alt3, prev["img"])
+            out.update({"clock_run_frames": run, "clock_run_s": round(time.time() - t0, 2), "blocks_third": blocks3})
+            if blocks3 < min(first, second):
+                os.replace(third, path)
+                if os.path.exists(again):
+                    os.remove(again)
+                self._last_clip[key]["img"] = alt3
+                out["kept"] = "third"
+                return out
+            os.remove(third)
+        if second < first:
+            os.replace(again, path)
+            self._last_clip[key]["img"] = alt
+            out["kept"] = "again"
+        else:
+            os.remove(again)
+            out["kept"] = "first"
+        return out
 
     def _average(self, first, more):
         """Replaces the frame `first` with the average of it and the frames in `more` (removed)."""
@@ -883,14 +994,16 @@ class CyberpunkAdapter(Adapter):
             # the clock our plug-in holds drives the game's frame time: slowing it alone, with no
             # time dilation, moves the simulation and everything on that clock (screens, foliage)
             # by the same step (session command step; see Time steps above)
-            share = 1.0
+            share, crept = 1.0, 0.0
             if self.settings.get("clock_carry") and self._held_since is not None:
                 # the held clock crept at clock_scale since the last step (or the hold): screens and
                 # holograms ran that much ahead, so this step moves the clock that much less (QC cyberpunk-064)
-                crept = float(self.settings["clock_scale"]) * (time.time() - self._held_since)
+                crept = float(self.settings["clock_scale"]) * (time.time() - self._held_since) + self._clock_extra
                 share = max(0.25, (aim - crept) / aim)
             r = self.sess.cmd("step", "%.9f %.9g 0.000002 %.6f" % (aim, float(self.settings["clock_scale"]), share), timeout=300)
             self._held_since = time.time()
+            # what the clock ran ahead and this step could not take off (share at least 0.25) waits for the next
+            self._clock_extra = max(0.0, crept - aim * (1 - share)) if share < 1.0 or crept else 0.0
             self.last_clock_share = share
         else:
             r = self.sess.cmd("advance", "%.9f %.6f" % (aim, float(self.settings["step_dilation"])), timeout=300)
