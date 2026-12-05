@@ -19,6 +19,14 @@ exposure value the game reports):
                 for a take's settle, held, then back
     step_away   a step while the camera is on the other view, then back (what a take does: it steps
                 while its last camera of the clip frame is showing)
+    preroll     once: --preroll time steps at the view (a take's pre-roll), then the view captured every
+                --every-s seconds for --hold-s seconds of the held world (a take's clip frame 1 is shot
+                there: in the Saint Denis plaza take of 2026-12-04 it read 1.25 -> 1.08 of the steady
+                brightness over its first minute)
+    sweephold   once, with --shots: the camera through the take's clip-frame-1 cameras in order, a
+                take's settle each, for --sweep-s seconds of the held world, then the view captured,
+                then after each of --after-steps time steps (a take's clip frame after its sweeps: the
+                same takes dipped 2.2% one frame after every sweep hold, then recovered in about 3)
 
     uv run --project . python -m adapters.rdr2.probes.step_exposure_probe --location rdr2-lakeshore-001
         [--shots <take>/shots.json] [--view wide] [--repeat 6] [--cases held,step,relock,reset] [--clock 12:00]
@@ -47,6 +55,7 @@ def luma(path):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--location", default="rdr2-lakeshore-001")
+    ap.add_argument("--locations", default=capture_paths.LOCATIONS, help="the locations file (the pool's: out/pool/locations.json)")
     ap.add_argument("--shots")
     ap.add_argument("--view", default="wide")
     ap.add_argument("--repeat", type=int, default=6)
@@ -57,6 +66,11 @@ def main(argv=None):
     ap.add_argument("--prime", choices=("sky", "ground"), help="before the take begins, the camera looks at the sky or the ground "
                     "for 300 ticks (the eye adapted to something else when the lock is taken)")
     ap.add_argument("--step-scale", type=float, help="the time scale of a step (adapter step_scale, 0.1)")
+    ap.add_argument("--preroll", type=int, default=45, help="preroll: steps before the hold (the adapter's preroll_steps)")
+    ap.add_argument("--hold-s", type=float, default=120.0, help="preroll: seconds held after the steps")
+    ap.add_argument("--every-s", type=float, default=6.0, help="preroll: seconds between captures while held")
+    ap.add_argument("--sweep-s", type=float, default=300.0, help="sweephold: seconds through the take's views")
+    ap.add_argument("--after-steps", type=int, default=5, help="sweephold: steps after the hold, a capture after each")
     ap.add_argument("--label", default="")
     a = ap.parse_args(argv)
     out = os.path.join(capture_paths.OUT, "probes", "rdr2_step_exposure", time.strftime("%Y%m%d_%H%M%S") + ("_" + a.label if a.label else ""))
@@ -78,7 +92,7 @@ def main(argv=None):
         return round(v, 2), round(ev, 4)
 
     try:
-        loc = locations.get(capture_paths.LOCATIONS, a.location)
+        loc = locations.get(a.locations, a.location)
         ad.go_to(loc["position"], loc["facing_deg"])
         if a.clock_before:
             report["clock_before"] = ad.set_clock(a.clock_before)
@@ -103,8 +117,38 @@ def main(argv=None):
             report["primed"] = a.prime
         ad.begin_frozen(view)
         report["start"] = shot()
+        t_start = time.time()
         for case in a.cases.split(","):
             vals = []
+            if case == "preroll":
+                for _ in range(a.preroll):
+                    ad.advance(1 / 30)
+                t0 = time.time()
+                while time.time() - t0 < a.hold_s:
+                    t = time.time() - t0
+                    vals.append((round(t, 1),) + shot())
+                    time.sleep(max(0.0, t0 + t + a.every_s - time.time()))
+                report["cases"][case] = vals
+                print("preroll  %s" % "  ".join("%.0fs %.2f (ev %.3f)" % v for v in vals), flush=True)
+                continue
+            if case == "sweephold":
+                with open(a.shots, encoding="utf-8") as f:
+                    views = json.load(f)["steps"][0]["shots"]
+                vals.append(("before",) + shot())
+                t0, k = time.time(), 0
+                while time.time() - t0 < a.sweep_s:
+                    ad.set_camera(views[k % len(views)])
+                    ad.wait_frames(int(ad.settings["settle"]))
+                    k += 1
+                ad.set_camera(view)
+                ad.wait_frames(int(ad.settings["settle"]))
+                vals.append(("held after %d views" % k,) + shot())
+                for i in range(a.after_steps):
+                    ad.advance(1 / 30)
+                    vals.append(("step %d" % (i + 1),) + shot())
+                report["cases"][case] = vals
+                print("sweephold %s" % "  ".join("%s %.2f (ev %.3f)" % v for v in vals), flush=True)
+                continue
             for _ in range(a.repeat):
                 if case == "held":
                     ad.wait_frames(20)

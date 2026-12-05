@@ -33,7 +33,7 @@ def check(name, ok, detail=""):
     print("%s  %s %s" % ("ok  " if ok else "FAIL", name, detail))
 
 
-def fake_take(loc, stamp, finished=True):
+def fake_take(loc, stamp, finished=True, done=None):
     """Two cameras filmed over 5 clip frames and a sweep of 6 poses, 96x54 frames."""
     d = os.path.join(ROOTS, loc, "multirig-test", stamp)
     os.makedirs(os.path.join(d, "raw"), exist_ok=True)
@@ -68,6 +68,8 @@ def fake_take(loc, stamp, finished=True):
          "n_shots": n, "seconds": 12.0, "clock": "12:00", "render": {"weather": "SUNNY"}}
     if finished:
         t["finished"] = "2026-12-04T01:%02d:00+00:00" % (len(loc) % 60)
+    if finished if done is None else done:      # the pool's worker marks a take done at its very last step
+        t["status"], t["done"] = "done", "2026-12-04T01:%02d:30+00:00" % (len(loc) % 60)
     with open(os.path.join(d, "take.json"), "w") as fh:
         json.dump(t, fh)
     return d
@@ -88,7 +90,8 @@ try:
     config.set_section("qc", agent_cmd=FAKE, capture_roots=[ROOTS], capture_sync_s=0)
     good = fake_take("rdr2-street-corner-001", "20261204_010000_aaaa")
     fake_take("rdr2-bad-alley-001", "20261204_010500_bbbb")
-    fake_take("rdr2-half-done-001", "20261204_011000_cccc", finished=False)
+    fake_take("rdr2-half-done-001", "20261204_011000_cccc", finished=True, done=False)   # its last shot taken,
+    # packaged in part (package/ there): not done yet, so not found (2026-12-05: three RDR2 captures were)
     s = qc_captures.settings()
     new = qc_captures.sync(s, log=lambda m: None)
     check("sync finds the finished takes only", sorted(new) == ["rdr2-bad-alley-001__20261204_010500_bbbb",
@@ -173,6 +176,16 @@ try:
     qc_captures.enqueue("rdr2", cid, redo=True)
     check("a review done again keeps the earlier one aside", os.path.isdir(qc_captures.review_dir("rdr2", cid) + ".try1")
           and qc_captures.get("rdr2", cid)["review"]["state"] == "queued")
+    bad_dir = qc_captures.get("rdr2", bad)["take_dir"]
+    os.makedirs(os.path.join(bad_dir, "package", "SYN_Cam_01"), exist_ok=True)
+    open(os.path.join(bad_dir, "package", "SYN_Cam_01", "rgb.mp4"), "wb").close()     # packaged since it was found
+    had_prep = os.path.isdir(qc_captures.prep_dir("rdr2", bad))
+    qc_captures.enqueue("rdr2", bad, redo=True, fresh=True)
+    eb = qc_captures.get("rdr2", bad)
+    check("a fresh redo reads the take's media again and sets its prep aside",
+          "package/SYN_Cam_01/rgb.mp4" in eb["media"]["videos"] and had_prep
+          and os.path.isdir(qc_captures.prep_dir("rdr2", bad) + ".try1")
+          and not os.path.isdir(qc_captures.prep_dir("rdr2", bad)), eb["media"])
 
     # the site
     idx = [g for g in qc_site.index()["games"] if g["game"] == "rdr2"]

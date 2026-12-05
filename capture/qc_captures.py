@@ -5,7 +5,7 @@ the pipeline to fix; capture QC decides on deliverables. Game-agnostic.
     capture qc captures watch                           the daemon (process-host run qc-captures)
     capture qc captures list [--game G]                 the captures, their review and decision
     capture qc captures sync                            finds new captures (the daemon does it itself)
-    capture qc captures queue <game> <capture> [--redo] a capture's review queued (again)
+    capture qc captures queue <game> <capture> [--redo [--fresh]] a capture's review queued (again)
     capture qc captures review <game> <capture>         one capture reviewed now, in this process
     capture qc captures decide <game> <capture> accept|retake|drop|none [--reason]
     capture qc captures promote <game> <capture> [--spot N] [--what ...]   into the findings ledger
@@ -128,8 +128,11 @@ def get(game, cid):
 
 # --- finding captures ----------------------------------------------------------------------------
 def scan(s=None):
-    """[(take.json, take folder)] for every finished take under the capture roots: take.json with a
-    finish time and a package."""
+    """[(take.json, take folder)] for every done take under the capture roots: take.json marked done
+    (status "done", a `done` time), which the pool's worker writes as its very last step, after the
+    package, sheets, provider QC and previews. Until 2026-12-05 a finish time and a package/ folder were
+    taken for done: the pool writes both about 30 minutes before a multirig take is complete, and three
+    RDR2 captures were found, prepared and reviewed with 6 of their 146 videos and no previews."""
     out = []
     for r in roots(s):
         for tj in sorted(glob.glob(os.path.join(r, "*", "*", "*", "take.json"))):
@@ -138,7 +141,7 @@ def scan(s=None):
                 t = read_json(tj)
             except (OSError, ValueError):
                 continue
-            if t.get("finished") and os.path.isdir(os.path.join(d, "package")) and (t.get("location") or {}).get("id"):
+            if (t.get("done") or t.get("status") == "done") and (t.get("location") or {}).get("id"):
                 out.append((t, d))
     return out
 
@@ -191,7 +194,18 @@ def sync(s=None, log=print):
 
 
 # --- the review queue ----------------------------------------------------------------------------
-def enqueue(game, cid, redo=False):
+def _set_aside(path):
+    if os.path.isdir(path):
+        n = 1
+        while os.path.exists("%s.try%d" % (path, n)):
+            n += 1
+        os.rename(path, "%s.try%d" % (path, n))
+
+
+def enqueue(game, cid, redo=False, fresh=False):
+    """A capture's review queued (again). The take's media list is read again every time; `fresh` also
+    sets its prep/ aside, so the numbers are made again from the take as it is now (a take reviewed
+    before it was complete)."""
     with _ledger(game) as led:
         e = led["captures"].get(cid)
         if not e:
@@ -201,11 +215,11 @@ def enqueue(game, cid, redo=False):
             raise SystemExit("%s is being reviewed now" % cid)
         if r.get("state") == "reviewed" and not redo:
             raise SystemExit("%s is reviewed already: --redo to review it again" % cid)
-        if os.path.isdir(review_dir(game, cid)):
-            n = 1
-            while os.path.exists("%s.try%d" % (review_dir(game, cid), n)):
-                n += 1
-            os.rename(review_dir(game, cid), "%s.try%d" % (review_dir(game, cid), n))
+        _set_aside(review_dir(game, cid))
+        if fresh:
+            _set_aside(prep_dir(game, cid))
+        if os.path.isdir(e.get("take_dir") or ""):
+            e["media"] = _media(e["take_dir"])
         e["review"] = {"state": "queued", "queued_at": _now()}
         e["history"].append({"kind": "queued", "at": _now()})
     return e
@@ -759,7 +773,7 @@ def cli(a):
     elif a.cap_cmd == "sync":
         print("%d new" % len(sync()))
     elif a.cap_cmd == "queue":
-        enqueue(a.game, a.capture, redo=a.redo)
+        enqueue(a.game, a.capture, redo=a.redo, fresh=a.fresh)
         print("%s queued" % a.capture)
     elif a.cap_cmd == "review":
         _set_review(a.game, a.capture, state="running", started_at=_now())
@@ -800,6 +814,7 @@ def add_parser(qs):
         c.add_argument("capture")
         if name == "queue":
             c.add_argument("--redo", action="store_true")
+            c.add_argument("--fresh", action="store_true", help="with --redo: make prep/ again from the take as it is now")
         if name == "review":
             c.add_argument("--model")
         if name == "decide":
