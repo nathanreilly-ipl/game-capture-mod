@@ -322,7 +322,7 @@ DEFAULTS = {"settle": 120, "first_settle": 240, "clock_settle": 240, "park_depth
             "lock_exposure": "meter", "meter_views": 7, "accumulate": 8, "accumulate_gap": 4, "hold_clock": True, "clock_scale": 0.0002, "lock_white_point": True,
             "bloom": False, "restir_gi": False, "settle_far": 420, "far_m": 0.5, "far_deg": 15.0,
             "step_settle": 600, "neutral_frames": 30, "clock_carry": True,
-            "census_m": 25.0, "glitch_recheck": 0,
+            "census_m": 25.0, "census_each_step": False, "glitch_recheck": 0,
             "glitch_clock_frames": 0}
 
 
@@ -1017,6 +1017,11 @@ class CyberpunkAdapter(Adapter):
             r = self.sess.cmd("advance", "%.9f %.6f" % (aim, float(self.settings["step_dilation"])), timeout=300)
         if self.subject_hidden:
             self._park()
+            if self.settings.get("census_each_step") and float(self.settings.get("census_m") or 0) > 0:
+                # the parked player moved to eight sides and back after every step, the world held: what the game
+                # draws is re-evaluated at every clip frame (see census_each_step in the settings)
+                self.sess.cmd("census", "%.1f" % float(self.settings["census_m"]), timeout=60)
+                self._park()
         got = float(r["advanced_s"])
         self._time_ahead += got - seconds
         self._stepped = True
@@ -1027,6 +1032,11 @@ class CyberpunkAdapter(Adapter):
         if "devices_reoff" in r:
             # switched-off devices found on again after the step and switched off again (cyberpunk-071)
             out["devices_reoff"] = int(r["devices_reoff"])
+        if abs(got - aim) > 2e-5 and r.get("trace"):
+            # a step off its aim by more than 20 us (QC round 11, cyberpunk-073: Badlands' step into clip frame 22
+            # took 15 frames, not about 100, and ran 0.29 ms over): its last frames (simulation ms / real frame ms /
+            # clock scale) go into steps.jsonl, so the frame that overshot can be seen
+            out["trace_tail"] = " ".join(str(r["trace"]).split()[-24:])
         return out
 
     def instant(self):
