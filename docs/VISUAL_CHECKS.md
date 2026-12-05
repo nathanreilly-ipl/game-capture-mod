@@ -469,7 +469,12 @@ Check: `npc_tracks.py`'s `contacts` (body boxes intersecting: frames, closest ce
 `overlaps` (centres under 0.5 m, flagged); tie the picture to its tracks.
 Games: The Witcher 3, the game's own steering lets walkers brush through others (witcher3-039/042/047,
 accepted by Nathan 2026-12-04, not a capture fault); QC round 10 at Novigrad Docks: a walker through a
-guards' file, contacts up to 0.25 m deep at centres 0.64 m. RDR2 (Theater corner crowd take,
+guards' file, contacts up to 0.25 m deep at centres 0.64 m. Not caused by the take's stepping (1 ms
+of game time a frame): at Novigrad Docks walkers passed within 0.5 m of each other 1.84 times per
+walker-minute with take-like frames and 1.68 with play-like frames of 28-36 ms
+(`adapters/witcher3/probes/pass_probe.py`, 2026-12-05). QC round 11: two walkers head-on, centres
+0.30 m apart, boxes 0.61 m deep (witcher3-049); the game's steering bends one aside, but too little
+and too late. RDR2 (Theater corner crowd take,
 2026-12-04): 2 contacts among 55 people over 119 clip frames.
 
 ### F. Things on screen and the frame itself
