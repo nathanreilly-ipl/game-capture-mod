@@ -51,6 +51,27 @@ end
 return out
 """
 
+# --mode repeat: three allpeds calls in one frame, each reduced to the positions in reach (to the centimetre):
+# whether one call already differs from the next (duplicates: two handles at one spot; omissions: a spot missing)
+LUA_REPEAT = """
+local cx, cy, cz, r = %f, %f, %f, %f
+_G.__listing_pools = _G.__listing_pools or { native.new('Entity', 2048), native.new('Entity', 2048), native.new('Entity', 2048) }
+local out = {}
+for c = 1, 3 do
+    local pool = _G.__listing_pools[c]
+    local n = native.allpeds(pool)
+    local spots = {}
+    for i = 0, n - 1 do
+        local okp, p = ctx.try('ENTITY', 'GET_ENTITY_COORDS', pool[i], true, true)
+        if okp and p and (p.x - cx) ^ 2 + (p.y - cy) ^ 2 + (p.z - cz) ^ 2 <= r * r then
+            spots[#spots + 1] = string.format('%%.2f,%%.2f,%%.2f', p.x, p.y, p.z)
+        end
+    end
+    out[#out + 1] = tostring(n) .. ';' .. table.concat(spots, ' ')
+end
+return out
+"""
+
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -59,6 +80,10 @@ def main(argv=None):
     ap.add_argument("--preroll", type=int, default=45)
     ap.add_argument("--steps", type=int, default=120)
     ap.add_argument("--clock", default="12:00")
+    ap.add_argument("--mode", choices=("cameras", "repeat", "settle", "twice"), default="cameras",
+                    help="cameras: list with the camera on two shots; repeat: the take's obstacles first, then three "
+                         "allpeds calls in one frame compared by position; settle: the take's obstacles right after the step, "
+                         "5 and 40 ticks later, with their duplicates (identical centres), against the repeat calls' union")
     ap.add_argument("--label", default="")
     a = ap.parse_args(argv)
     out = os.path.join(capture_paths.OUT, "probes", "rdr2_listing", time.strftime("%Y%m%d_%H%M%S") + ("_" + a.label if a.label else ""))
@@ -72,7 +97,14 @@ def main(argv=None):
     with open(os.path.join(a.take, "npc_tracks.jsonl"), encoding="utf-8") as f:
         reach = float(json.loads(f.readline())["reach_m"])          # what the take listed within (40 m)
     ad = RDR2Adapter()
-    ad.ensure_ready(restart=False)
+    for i in range(60):                     # the heartbeat can pause for a few seconds just after the start
+        try:
+            ad.ensure_ready(restart=False)
+            break
+        except Exception:                   # noqa: BLE001 -- AdapterError until the loader beats again
+            if i == 59:
+                raise
+            time.sleep(2)
     ad.open()
     report = {"take": a.take, "centre": list(map(float, centre)), "reach_m": reach, "view": view["name"], "away": away["name"], "steps": []}
 
@@ -98,6 +130,61 @@ def main(argv=None):
         for _ in range(a.preroll):
             ad.advance(1 / 30)
         prev = None
+        if a.mode in ("settle", "twice"):     # twice: three listings in a row with no wait (the first after a step)
+            exch = getattr(ad, "exchange", None) or ad.sess.exchange
+
+            def counted(obs):
+                humans = [o for o in obs if o["kind"] == "human"]
+                spots = [tuple(round(float(v), 2) for v in o["center"]) for o in obs if o["kind"] != "vehicle"]
+                return {"humans": len(humans), "peds": len(spots), "unique": len(set(spots)), "spots": set(spots)}
+            for k in range(a.steps + 1):
+                if k:
+                    ad.advance(1 / 30)
+                got = {}
+                for name, wait in ((("t0", 0), ("t5", 5), ("t45", 40)) if a.mode == "settle" else (("t0", 0), ("t5", 0), ("t45", 0))):
+                    if wait:
+                        ad.wait_frames(wait)
+                    got[name] = counted(ad.obstacles(centre, reach))
+                with open(os.path.join(exch, "eval_in.lua"), "w", encoding="utf-8", newline="\n") as f:
+                    f.write("return function(ctx, native)\n%s\nend\n" % (LUA_REPEAT % (centre[0], centre[1], centre[2], reach)))
+                rr = ad.sess.cmd("eval", timeout=120)
+                union = set()
+                for key in ("r1", "r2", "r3"):
+                    spots = rr[key].partition(";")[2].split()
+                    union |= {tuple(round(float(v), 2) for v in sp.split(",")) for sp in spots}
+                row = {"step": k, "union": len(union)}
+                U = np.array(sorted(union), float).reshape(-1, 3)
+                for name, g in got.items():
+                    G = np.array(sorted(g["spots"]), float).reshape(-1, 3)   # box centres, not entity origins:
+                    miss = int(sum(1 for u in U if not len(G) or np.min(np.linalg.norm(G[:, :2] - u[:2], axis=1)) > 0.6))
+                    row[name] = {"peds": g["peds"], "unique": g["unique"], "missing": miss}   # nearest within 0.6 m
+                report["steps"].append(row)
+                print("step %3d: union %d; %s" % (k, len(union), "; ".join("%s peds %d unique %d missing %d" % (
+                    n, row[n]["peds"], row[n]["unique"], row[n]["missing"]) for n in ("t0", "t5", "t45"))), flush=True)
+            return 0
+        if a.mode == "repeat":
+            exch = getattr(ad, "exchange", None) or ad.sess.exchange
+            for k in range(a.steps + 1):
+                if k:
+                    ad.advance(1 / 30)
+                obs = ad.obstacles(centre, reach)
+                with open(os.path.join(exch, "eval_in.lua"), "w", encoding="utf-8", newline="\n") as f:
+                    f.write("return function(ctx, native)\n%s\nend\n" % (LUA_REPEAT % (centre[0], centre[1], centre[2], reach)))
+                rr = ad.sess.cmd("eval", timeout=120)
+                calls = []
+                for key in ("r1", "r2", "r3"):
+                    n, _, spots = rr[key].partition(";")
+                    sp = spots.split() if spots else []
+                    calls.append({"pool": int(n), "in_reach": len(sp), "unique": len(set(sp)), "spots": sorted(set(sp))})
+                union = set().union(*(set(c["spots"]) for c in calls))
+                row = {"step": k, "obstacles": len(obs), "humans_listed": sum(o["kind"] == "human" for o in obs),
+                       "calls": [{x: c[x] for x in ("pool", "in_reach", "unique")} for c in calls], "union": len(union),
+                       "missing_per_call": [len(union - set(c["spots"])) for c in calls]}
+                report["steps"].append(row)
+                print("step %3d: obstacles %d (humans %d); calls pool/in reach/unique %s; union %d; missing per call %s" % (
+                    k, len(obs), row["humans_listed"], " ".join("%d/%d/%d" % (c["pool"], c["in_reach"], c["unique"]) for c in calls),
+                    len(union), row["missing_per_call"]), flush=True)
+            return 0
         for k in range(a.steps + 1):
             if k:
                 ad.advance(1 / 30)
