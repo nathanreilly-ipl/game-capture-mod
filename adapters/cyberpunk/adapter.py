@@ -241,6 +241,14 @@ Settings (job settings "adapter"):
                     modules in capture_clock.ini's order: the exe 0, Bink 1); none: all. During a
                     step every clock is slowed with the world
     clock_scale     how fast the held clock runs (0.0002; 0 makes the game quit)
+    census_m        when the world is first held, the parked player is moved this far to eight sides and back and
+                    every person and vehicle the queries find from there is remembered for the take (25; 0: off).
+                    A query returns at most 128 entities, the nearest first: at the Cherry Blossom Market 71
+                    people from the spot, 143 with four sides at 25 m (2026-12-05); people 22-38 m out were
+                    first listed at clip frame 2 (QC round 10, cyberpunk-037: 10 of them). Replays of round 10's
+                    Cherry clip, clip frames 1-4 (probes/replay_take.py): people listed at clip frames 1/2 and those
+                    first listed at 2 (tools/npc_tracks.py pops): round 10 63/73, 10 pops; four sides 75/79, 4 pops;
+                    eight sides 86/88, 2 pops (33 and 35 m out, near the 40 m reach)
     clock_carry     take what the held clock crept since the last step off the next step (True). Held at
                     clock_scale, the clock still runs 1/5,000 of real time, and a clip frame of three cameras
                     holds the world about 76 s, so screens and holograms moved about 15 ms on top of every
@@ -279,7 +287,8 @@ DEFAULTS = {"settle": 120, "first_settle": 240, "clock_settle": 240, "park_depth
             "weather": "24h_weather_sunny", "devices_off_m": 60.0,
             "lock_exposure": "meter", "meter_views": 7, "accumulate": 8, "accumulate_gap": 4, "hold_clock": True, "clock_scale": 0.0002, "lock_white_point": True,
             "bloom": False, "restir_gi": False, "settle_far": 420, "far_m": 0.5, "far_deg": 15.0,
-            "step_settle": 600, "neutral_frames": 30, "clock_carry": True}
+            "step_settle": 600, "neutral_frames": 30, "clock_carry": True,
+            "census_m": 25.0}
 
 
 def _rz(deg):
@@ -495,6 +504,8 @@ class CyberpunkAdapter(Adapter):
                "reshade_preset": None, "settle_frames": self.settings["settle"],
                "freeze": "time dilation near zero (the engine reports 1e-6)",
                "park_depth_m": float(self.settings.get("park_depth") or 0)}
+        if getattr(self, "census", None) is not None:
+            out["census_known"] = self.census
         if self.devices:
             out["devices_switched_off"] = int(self.devices.get("devices_off", 0))
         if self.exposure:
@@ -599,6 +610,12 @@ class CyberpunkAdapter(Adapter):
             self.sess.cmd("freeze")
             self.sess.cmd("wait", 5)
             self._park()
+            if float(self.settings.get("census_m") or 0) > 0:
+                # the obstacle queries see at most 128 entities, the nearest first: what they find from the parked
+                # player moved to eight sides is remembered for the take (cyberpunk-037), then parked again
+                r = self.sess.cmd("census", "%.1f" % float(self.settings["census_m"]), timeout=60)
+                self.census = int(r.get("census_known", -1))
+                self._park()
             self.frozen = True
         else:
             self._hold_clock(False)

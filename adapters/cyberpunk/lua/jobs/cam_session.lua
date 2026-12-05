@@ -502,6 +502,41 @@ return function(ctx)
 		ctx.after(3, function() reply() end)
 		return ASYNC
 	end
+	-- census d: the parked player moved d metres to eight sides of its spot (still under the ground, world held) and
+	-- back, everything the queries find from there remembered. A query returns at most 128 entities, the nearest
+	-- first, so from the spot alone people 22-38 m out were first listed at clip frame 2 (QC cyberpunk-037). Cherry,
+	-- 2026-12-05: 71 people from the spot, 143 with the four sides at 25 m; back at the spot to the millimetre.
+	function handlers.census(args, reply)
+		if not (frozen and parked) then
+			error('census needs a held world and a parked player')
+		end
+		local d = numbers(args)[1] or 25
+		local offs = {}
+		for k = 0, 7 do
+			offs[#offs + 1] = { d * math.cos(k * math.pi / 4), d * math.sin(k * math.pi / 4) }
+		end
+		local i = 0
+		local function nxt()
+			i = i + 1
+			if i > #offs then
+				teleport(parked.x, parked.y, parked.z - (parked.depth or 12), parked.yaw)
+				anchor = nil
+				return ctx.after(5, function()
+					local n = 0
+					for _ in pairs(known) do n = n + 1 end
+					reply({ 'census_known=' .. n })
+				end)
+			end
+			teleport(parked.x + offs[i][1], parked.y + offs[i][2], parked.z - (parked.depth or 12), parked.yaw)
+			ctx.after(5, function()
+				pcall(remember_around)
+				nxt()
+			end)
+		end
+		pcall(remember_around)
+		nxt()
+		return ASYNC
+	end
 	local function unpark()
 		if parked then
 			teleport(parked.x, parked.y, parked.z, parked.yaw)
