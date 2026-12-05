@@ -39,6 +39,7 @@ def main():
         things.append(thing(9, "human", 10.4, 3.5 - 0.05 * f, 30.0))     # on a walkway 30 m above the player's spot
         things.append(thing(10, "human", 20.0, 20.0))                    # two standing shoulder to shoulder,
         things.append(thing(11, "human", 20.55, 20.0))                   # boxes 0.05 m into each other
+        things.append(thing(12, "vehicle", 30.0 + 0.1 * f, -20.0, 0.025 * f))   # a cart driving up a street (grade 0.25)
         rows.append({"frame": f, "instant": 100 + f / 30.0, "things": things})
     with open(os.path.join(take, "npc_tracks.jsonl"), "w") as fh:
         fh.write("\n".join(json.dumps(r) for r in rows) + "\n")
@@ -50,9 +51,9 @@ def main():
         {"name": "t%03d_near_temporal_16_000" % f, "pos": [0.6, -1.5, 0.9], "fwd": [0.0, -1.0, 0.0], "vfov_deg": 60}]}
         for f in range(1, 31)]}, open(os.path.join(take, "shots.json"), "w"))
     rep = npc_tracks.analyse(take)
-    assert rep["tracks"] == 11, rep["tracks"]      # linked by position (ids are not trusted): one track each
+    assert rep["tracks"] == 12, rep["tracks"]      # linked by position (ids are not trusted): one track each
     starts = {1: (0.05, 0.0), 2: (5.0, 5.0), 3: (-5.0, 0.0), 4: (10.05, 0.0), 5: (-10.0, 10.0), 6: (0.0, -7.6),
-              7: (-3.0, -3.0), 8: (-3.1, -3.0), 9: (10.4, 3.45), 10: (20.0, 20.0), 11: (20.55, 20.0)}
+              7: (-3.0, -3.0), 8: (-3.1, -3.0), 9: (10.4, 3.45), 10: (20.0, 20.0), 11: (20.55, 20.0), 12: (30.1, -20.0)}
     by, seen = {}, {}
     for tr in rep["by_track"]:
         x, y = tr["path"][0]
@@ -67,6 +68,9 @@ def main():
     assert {"stop", "player"} <= by[4], by
     assert "player" not in by[9], by              # passing right over the player's spot, 30 m up
     assert "lift" in by[5], by
+    assert by[12] == set(), by                    # climbing along the ground is not a lift ...
+    climb = [tr for tr in rep["by_track"] if tr["path"][0][0] > 29][0]["climb"]
+    assert abs(climb["grade"] - 0.25) < 0.01 and climb["rise_m"] == 0.72, climb   # ... but kept on the track
     assert by[7] == {"overlap"} and by[8] == {"overlap"}, by
     assert len(rep["overlaps"]) == 30, len(rep["overlaps"])     # the one pair, every clip frame
     assert by[10] == set() and by[11] == set(), by   # touching is not flagged ...
@@ -85,7 +89,7 @@ def main():
     npc_tracks.draw(rep, os.path.join(tmp, "map.png"))
     assert os.path.getsize(os.path.join(tmp, "map.png")) > 1000
     print("1 ok: npc_tracks flags a teleport, a vanishing person, a dead stop at the hidden player, a lift; "
-          "a steady walker unflagged; the walker close in front of one camera, not the one looking away; one walking in at "
+          "a cart driving up a street not a lift; a steady walker unflagged; the walker close in front of one camera, not the one looking away; one walking in at "
           "the reach's edge listed, not flagged; two people inside each other flagged, two touching listed in contacts; each flag with the cameras that show it (%s)" % rep["flag_counts"])
 
 

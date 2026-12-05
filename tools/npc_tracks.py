@@ -15,7 +15,10 @@ track:
   10 per 1/30 s), e.g. a walker stopping dead or starting at full speed;
 - stop: moving above 0.8 m/s and then still (under 0.1 m/s) for the rest of the take;
 - lift: a person or animal rising more than 0.35 m from its lowest height, or a vehicle more than
-  0.5 m (flung, flying, a cart lifting off);
+  0.5 m (flung, flying, a cart lifting off), unless it climbed along the ground: the rise no steeper than
+  SLOPE_GRADE over the path between its lowest and highest clip frames and no clip frame rising more than
+  SLOPE_STEP_M (since 2026-12-05: a wagon, its horse and driver going 0.6 m up a Saint Denis street over
+  16 m, 6 cm a step at most, were flagged); a climb is kept on the track (`climb`: rise, path, grade);
 - turn: a moving person turning more than 90 degrees in one step;
 - pop: appearing or vanishing between the first and last clip frame more than EDGE_M inside the
   reach of the obstacle list (the take's cameras' reach around the rig centre + 6 m, as the take loop
@@ -73,6 +76,8 @@ JUMP_M = 15.0     # a track ending and one starting this near in the same step: 
 CLOSE_M = 1.5     # a thing nearer than this to a camera, in its view, is listed
 EDGE_M = 1.0      # appearing or vanishing this near the reach's edge: walking in or out, not a pop
 OVERLAP_M = 0.5   # two people's centres nearer than this (horizontally, at similar heights): inside each other
+SLOPE_GRADE = 0.35 # a rise over the distance travelled meanwhile at most this steep (a street, a ramp) is a climb
+SLOPE_STEP_M = 0.1 # ... and no clip frame rising more than this: walking or driving up the ground, not a lift
 REACH_PAD_M = 6.0 # the take loop's reach: its cameras' reach around the rig centre + this (capture/runner.py)
 
 
@@ -300,8 +305,15 @@ def analyse(take, fps=None):
                 flags.append({"flag": "stop", "frame": fr[i + 1], "was_m_s": speeds[i]})
                 break
         z = c[:, 2]
+        climb = None
         if len(z) > 1 and float(z.max() - z.min()) > rise:
-            flags.append({"flag": "lift", "frame": fr[int(np.argmax(z))], "rise_m": round(float(z.max() - z.min()), 2)})
+            lo, hi = sorted((int(np.argmin(z)), int(np.argmax(z))))
+            run = float(np.linalg.norm(np.diff(c[lo:hi + 1, :2], axis=0), axis=1).sum())
+            step_dz = float(np.abs(np.diff(z[lo:hi + 1])).max())
+            climb = {"rise_m": round(float(z.max() - z.min()), 2), "path_m": round(run, 2),
+                     "grade": round(float(z.max() - z.min()) / run, 3) if run > 0 else None, "max_step_rise_m": round(step_dz, 3)}
+            if climb["grade"] is None or climb["grade"] > SLOPE_GRADE or step_dz > SLOPE_STEP_M:
+                flags.append(dict({"flag": "lift", "frame": fr[int(np.argmax(z))]}, **climb))
         if kind == "human":
             for i in range(2, len(pts)):
                 a, b = c[i - 1, :2] - c[i - 2, :2], c[i, :2] - c[i - 1, :2]
@@ -363,6 +375,8 @@ def analyse(take, fps=None):
                     "closest_to_player_m": near, "speeds": speeds, "flags": flags,
                     "headings_deg": headings, "facing_off_player_deg": off_player,
                     "path": [[round(float(x), 2), round(float(y), 2)] for x, y in c[:, :2]]})
+        if climb and not any(f["flag"] == "lift" for f in flags):
+            out[-1]["climb"] = climb
     counts = {}
     for tr in out:
         for f in tr["flags"]:
