@@ -49,6 +49,11 @@ and the reach (QC round 5 asked for it: a walker entering at 8.8 m of an 8.7 m r
         entering and leaving in yellow, flagged steps in red; one image per clip frame under
         <out>/npc_tracks_<camera>/ and a contact sheet npc_tracks_<camera>.jpg (--sheet-only: the sheet)
 
+Each flag carries seen_by (with the take's shots.json): the cameras whose shot at that clip frame
+has the track's box inside its picture (the frustum only; what stands in front is not checked). An
+empty list is a flag on someone no camera of the take shows (QC witcher3 round 12: a root jerk of
+n:1, out of every view, was matched to a different man in camera 16's picture).
+
 Writes <out>/npc_tracks.json (tracks, per-step speeds, flags, events) and npc_tracks_map.png (a
 top-down map of the paths, flagged steps in red, the rig centre and the player's spot), and prints a
 summary.
@@ -172,6 +177,51 @@ def close_to_cameras(take, rows):
     return out
 
 
+def load_shots(take):
+    p = os.path.join(take, "shots.json")
+    if not os.path.exists(p):
+        return None
+    with open(p, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def seen_by(shots, frame, th, aspect=16 / 9):
+    """The cameras whose shot at this clip frame has any corner of the thing's box inside its 16:9
+    picture (the view's frustum; nothing in front of it is checked), as camera names."""
+    if not shots:
+        return None
+    ax = np.asarray(th.get("axes") or np.eye(3), float)
+    hf = np.asarray(th.get("half") or [0.3, 0.3, 0.9], float)
+    c = np.asarray(th["center"], float)
+    corners = [c + sum(s * hf[i] * ax[i] for i, s in enumerate(sg))
+               for sg in [(a, b, e) for a in (-1, 1) for b in (-1, 1) for e in (-1, 1)]]
+    out = []
+    for st in shots.get("steps", []):
+        if st["frame"] != frame:
+            continue
+        for sh in st["shots"]:
+            pos, F = np.asarray(sh["pos"], float), np.asarray(sh["fwd"], float)
+            if "right" in sh and "up" in sh:
+                R, U = np.asarray(sh["right"], float), np.asarray(sh["up"], float)
+            else:                      # no roll: right and up from the forward axis, Z up
+                R = np.cross(F, [0.0, 0.0, 1.0])
+                if np.linalg.norm(R) < 1e-6:
+                    continue
+                R /= np.linalg.norm(R)
+                U = np.cross(R, F)
+            t = math.tan(math.radians(float(sh.get("vfov_deg") or 60) / 2))
+            for q in corners:
+                v = q - pos
+                z = float(v @ F)
+                if z > 0.05 and abs(float(v @ R) / z) <= t * aspect and abs(float(v @ U) / z) <= t:
+                    names = {sh["name"].split("_", 1)[1].rsplit("_", 1)[0]}
+                    names |= {u["camera"][2:] if u["camera"][:2] in ("H_", "V_") else u["camera"]
+                              for u in sh.get("uses") or [] if isinstance(u, dict) and u.get("camera")}
+                    out.extend(n for n in sorted(names) if n not in out)
+                    break
+    return out
+
+
 def rig_reach(take):
     """(rig centre, reach in metres) from the take's shots.json, as the take loop computes them, or
     (None, None)."""
@@ -224,6 +274,7 @@ def analyse(take, fps=None):
                     overlaps.append({"frame": r["frame"], "distance_m": round(dh, 3), "tracks": [
                         name_of.get((r["frame"], tuple(round(float(v), 3) for v in x["center"])), "?") for x in (bodies[i], bodies[j])]})
     contacts = find_contacts(rows, name_of)
+    shots = load_shots(take)
     first_overlap = {}
     for o in overlaps:
         for t_ in o["tracks"]:
@@ -299,6 +350,12 @@ def analyse(take, fps=None):
             near = round(float(d.min()), 2)
             if d.min() < 2.0:
                 flags.append({"flag": "player", "frame": fr[int(np.argmin(d))], "closest_m": near})
+        if shots:
+            at = {p[0]: p[1] for p in pts}
+            for f_ in flags:
+                th_ = at.get(f_["frame"]) or at.get(f_["frame"] - 1)
+                if th_ is not None:
+                    f_["seen_by"] = seen_by(shots, f_["frame"] if f_["frame"] in at else f_["frame"] - 1, th_)
         out.append({"track": "%s:%s" % key, "kind": kind, "owned": bool(pts[0][1].get("owned")), "frames": [fr[0], fr[-1]],
                     "distance_from_centre_m": [where(pts[0][1])[0], where(pts[-1][1])[0]],
                     "path_m": round(float(np.linalg.norm(np.diff(c[:, :2], axis=0), axis=1).sum()) if len(c) > 1 else 0.0, 2),
@@ -525,7 +582,8 @@ def main(argv=None):
             if tr["flags"]:
                 print("  %-14s %-7s frames %s, %.1f m, mean %.2f m/s: %s" % (
                     tr["track"], tr["kind"], tr["frames"], tr["path_m"], tr["mean_speed_m_s"],
-                    "; ".join("%s@%s" % (f["flag"], f["frame"]) for f in tr["flags"][:6])))
+                    "; ".join("%s@%s%s" % (f["flag"], f["frame"], "" if "seen_by" not in f else
+                              " (in view: %s)" % (",".join(f["seen_by"]) or "none")) for f in tr["flags"][:6])))
         for e in rep["events"]:
             print("  clip frame %2d: %-8s %s %-7s at %s m of a %s m reach (%s)" % (
                 e["frame"], e["what"], e["track"], e["kind"], e["distance_m"], e["reach_m"], e["at"]))

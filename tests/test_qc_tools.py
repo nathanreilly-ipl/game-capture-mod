@@ -51,11 +51,14 @@ def main():
     assert rep["tracks"] == 11, rep["tracks"]      # linked by position (ids are not trusted): one track each
     starts = {1: (0.05, 0.0), 2: (5.0, 5.0), 3: (-5.0, 0.0), 4: (10.05, 0.0), 5: (-10.0, 10.0), 6: (0.0, -7.6),
               7: (-3.0, -3.0), 8: (-3.1, -3.0), 9: (10.4, 3.45), 10: (20.0, 20.0), 11: (20.55, 20.0)}
-    by = {}
+    by, seen = {}, {}
     for tr in rep["by_track"]:
         x, y = tr["path"][0]
         who = min(starts, key=lambda k: (starts[k][0] - x) ** 2 + (starts[k][1] - y) ** 2)
         by[who] = {f["flag"] for f in tr["flags"]}
+        seen.update({(who, f["flag"]): f.get("seen_by") for f in tr["flags"]})
+    assert seen[(4, "stop")] == [], seen            # stops out of both cameras' views (10 m to the side)
+    assert seen[(5, "lift")] == ["near_temporal_00"], seen   # the cart is in front of camera 00, behind 16
     assert by[1] == set(), by
     assert "teleport" in by[2], by
     assert "pop" in by[3], by
@@ -81,7 +84,7 @@ def main():
     assert os.path.getsize(os.path.join(tmp, "map.png")) > 1000
     print("1 ok: npc_tracks flags a teleport, a vanishing person, a dead stop at the hidden player, a lift; "
           "a steady walker unflagged; the walker close in front of one camera, not the one looking away; one walking in at "
-          "the reach's edge listed, not flagged; two people inside each other flagged, two touching listed in contacts (%s)" % rep["flag_counts"])
+          "the reach's edge listed, not flagged; two people inside each other flagged, two touching listed in contacts; each flag with the cameras that show it (%s)" % rep["flag_counts"])
 
 
 if __name__ == "__main__":
