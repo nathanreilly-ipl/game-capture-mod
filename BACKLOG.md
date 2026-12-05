@@ -615,6 +615,16 @@ QC passed), but nothing more is planned for it. GTA V Enhanced (`gtave`) works t
 queued takes (README: GTA V adapter); verify passes everything but the machine-wide administrator
 step above, and a 32-camera moving sample at Vinewood passed QC; no full take yet. Left:
 
+- **On Linux, the session stops answering after long teleports while scouting.** In the capture
+  pool on 209-107 (2026-12-05), 4 of 7 GTA V scout units ended so: twice a fresh session on a game the
+  previous unit had left up answered its first look and then nothing after the second, a long teleport
+  (`pose`, `wait 45` and `capture view` each wait redlua.Session's 30 s); once after 22 looks; once a
+  session never answered its command 0. The scouts noted remote teleports failing to stream and views
+  underground. Not a time-out too short: what follows never answers either, so the game or its script
+  thread hangs. Takes teleport once and the worker restarts a game that goes quiet; scouting reached its
+  locations anyway (17 passed). To find: whether the heartbeat stops too (the game hung) or only the
+  session job; a `focus` and a streaming wait at the target before the look; a game restart between scout
+  units.
 - **Enhanced: the game's protection crashes it now and then.** Four times in about 18 sessions;
   all four of Rockstar's crash dumps (`%LOCALAPPDATA%\Rockstar Games\GTAV Enhanced\CrashLogs`)
   fault at `GTA5_Enhanced.exe+0x13f8980`, `mov qword ptr [0], 0x621`: a crash on purpose, in code
