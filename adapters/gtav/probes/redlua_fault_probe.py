@@ -1,0 +1,156 @@
+"""Does RedLua fault in GTA V Enhanced at a take's start, and what stops it (capture pool, 209-107,
+2026-12-05: lua51.dll+0x5C83 about a minute into a session, after go_to's teleport, crowd and 45 s of
+population, in 3 of 4 session starts: two takes before any shot, one scout look; Script Hook V's dialog
+then holds the game with the heartbeat stopped)?
+
+Trials of a take's start, the variants taken in turn: a session opened, go_to (teleport, the crowd,
+populate_s), the ground, begin_frozen on the take's first shot (keep, the walkers, the freeze), --steps
+time steps of 1/30 s with an obstacle list each, end_frozen, the session ended. Variants:
+  base     as a take does it;
+  gcstop   Lua's collector stopped by eval as the session opens (collectgarbage 'stop'), restarted
+           at its end: if the faults are the collector's, none here;
+  nocrowd  crowd 0: no walkers placed by the session;
+  nokeep   keep_radius 0: nobody around made the session's own at the hold;
+  nofreeze no crowd, no keep, no hold: go_to and 600 frames, the session ended.
+A gcstop trial's garbage is collected after it: a fault right at the next trial's open belongs to it.
+Per trial: faulted or not (a command without an answer, the loader's heartbeat stopped), at which phase
+and how long after the session opened, and the Lua state's memory (collectgarbage 'count', KB) at each
+phase. After a fault the game is started again.
+
+    CAPTURE_INSTANCE=50 CAPTURE_DISPLAY=:102 uv run --project . python -m adapters.gtav.probes.redlua_fault_probe \
+        --take <take dir> [--locations <pool>/locations.json] [--trials 12] [--variants base,gcstop,nocrowd]
+
+Writes report.json under out/probes/gtave_redlua/<stamp>/.
+
+Instance 50 on 209-107, 2026-12-05, Vinewood corner: the game's first session never faulted (4 of 4,
+base and nokeep). After a base session (crowd, keep, hold, 20 steps with obstacle lists, release) the next
+session faulted within 8-11 s of opening, during its teleport, 2 of 2 (lua51.dll's allocator: the heap was
+left corrupt); after a nokeep session the next one ran through (1 of 1). A gcstop session ran through,
+holding 2.4 MB of garbage (309 KB at its start, 25 KB/s), and the collector's restart at its end faulted
+within 30 s. Not measured: which part of a take start with keep corrupts the heap (redlua_heap_probe.py:
+each part alone does not).
+"""
+import argparse
+import json
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
+from adapters.common import redlua  # noqa: E402
+from adapters.gtav import launch  # noqa: E402
+from adapters.gtav.adapter import GTAVEnhancedAdapter  # noqa: E402
+from capture import locations  # noqa: E402
+from capture import paths as capture_paths  # noqa: E402
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--take", required=True)
+    ap.add_argument("--locations", default=capture_paths.LOCATIONS)
+    ap.add_argument("--trials", type=int, default=12)
+    ap.add_argument("--variants", default="base,gcstop,nocrowd")
+    ap.add_argument("--steps", type=int, default=20)
+    ap.add_argument("--clock", default="12:00")
+    a = ap.parse_args(argv)
+    out = os.path.join(capture_paths.OUT, "probes", "gtave_redlua", time.strftime("%Y%m%d_%H%M%S"))
+    os.makedirs(out)
+    take = json.load(open(os.path.join(a.take, "take.json"), encoding="utf-8"))
+    shots = json.load(open(os.path.join(a.take, "shots.json"), encoding="utf-8"))
+    first = shots["steps"][0]["shots"][0]
+    loc = locations.get(a.locations, take["location"]["id"])
+    variants = a.variants.split(",")
+    rep = {"take": a.take, "location": loc["id"], "steps": a.steps, "trials": []}
+
+    def save():
+        with open(os.path.join(out, "report.json"), "w", encoding="utf-8") as f:
+            json.dump(rep, f, indent=1)
+
+    for k in range(a.trials):
+        variant = variants[k % len(variants)]
+        ad = GTAVEnhancedAdapter({"nocrowd": {"crowd": 0}, "nokeep": {"keep_radius": 0.0},
+                                  "nofreeze": {"crowd": 0, "keep_radius": 0.0}}.get(variant))
+        row = {"trial": k + 1, "variant": variant, "memory_kb": {}}
+        t_open, phase = None, "start"
+
+        def lua(body):
+            with open(os.path.join(ad.sess.exchange, "eval_in.lua"), "w", encoding="utf-8", newline="\n") as f:
+                f.write("return function(ctx, native)\n%s\nend\n" % body)
+            return ad.sess.cmd("eval", timeout=60).get("r1")
+
+        def mem(label):
+            row["memory_kb"][label] = round(float(lua("return collectgarbage('count')")), 1)
+
+        try:
+            phase = "game start"
+            t0 = time.time()
+            ad.ensure_ready(restart=True)
+            row["start_s"] = round(time.time() - t0, 1)
+            phase = "open"
+            ad.open()
+            ad.sess.cmd("state")
+            t_open = time.time()
+            if variant == "gcstop":
+                lua("collectgarbage('stop') return 1")
+            mem("open")
+            phase = "go_to"
+            ad.go_to(loc["position"], loc["facing_deg"])
+            mem("after go_to")
+            phase = "clock and ground"
+            ad.set_clock(a.clock)
+            ad.ground_point(loc["position"])
+            ad.hide_subject(True)
+            if variant == "nofreeze":
+                phase = "wait"
+                ad.sess.cmd("wait", 600)
+                ad.close()
+                row["faulted"] = False
+                row["session_s"] = round(time.time() - t_open, 1)
+                print("trial %2d %-8s %s" % (k + 1, variant, {x: row[x] for x in row if x not in ("trial", "variant")}), flush=True)
+                rep["trials"].append(row)
+                save()
+                continue
+            phase = "begin_frozen"
+            ad.begin_frozen(first)
+            mem("held")
+            phase = "steps"
+            for _ in range(a.steps):
+                ad.advance(1 / 30)
+                ad.obstacles(first["pos"], 40.0)
+            mem("after steps")
+            phase = "end_frozen"
+            ad.end_frozen()
+            if variant == "gcstop":
+                lua("collectgarbage('restart') return 1")
+            phase = "session end"
+            ad.close()
+            row["faulted"] = False
+            row["session_s"] = round(time.time() - t_open, 1)
+        except Exception as e:                  # noqa: BLE001 -- a fault shows as a command timing out
+            row.update({"faulted": True, "phase": phase, "error": str(e)[:300],
+                        "after_open_s": round(time.time() - t_open, 1) if t_open else None,
+                        "heartbeat_age_s": round(redlua.heartbeat_age(ad.exchange), 1)})
+            try:
+                ad.sess = None
+                launch.close_game(print, launch.ENHANCED)
+            except Exception as e2:             # noqa: BLE001
+                row["close_error"] = str(e2)[:200]
+        print("trial %2d %-8s %s" % (k + 1, variant, {x: row[x] for x in row if x not in ("trial", "variant")}), flush=True)
+        rep["trials"].append(row)
+        save()
+    summary = {}
+    for v in variants:
+        rows = [r for r in rep["trials"] if r["variant"] == v]
+        summary[v] = {"trials": len(rows), "faulted": sum(1 for r in rows if r["faulted"])}
+    rep["summary"] = summary
+    save()
+    try:
+        launch.close_game(print, launch.ENHANCED)
+    except Exception:                           # noqa: BLE001
+        pass
+    print("summary: %s\nreport: %s" % (summary, os.path.join(out, "report.json")))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

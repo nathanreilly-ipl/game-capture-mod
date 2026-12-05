@@ -626,9 +626,18 @@ step above, and a 32-camera moving sample at Vinewood passed QC; no full take ye
   0", the heartbeat stopped, the game still running behind the dialog (239% CPU), the ground beyond the
   yard not streamed. The same offset as the RedLua faults below (Legacy, and Enhanced's census runs):
   inside the Lua core, not a native. Takes teleport once and the worker restarts a game whose heartbeat
-  stops; scouting reached its locations anyway (17 passed). To try, on a GTA V instance of our own: the
-  collector stopped during a session and run between commands; whether a long teleport's streaming alone
-  sets it off.
+  stops; scouting reached its locations anyway (17 passed). Then at take starts too: 4 of 5 sessions in
+  the pool that evening faulted 54-64 s after their first teleport (each costs a game restart, about 5 min,
+  no shots lost). Measured on instance 50 (2026-12-05, `probes/redlua_fault_probe.py`,
+  `probes/redlua_heap_probe.py`): the fault address is inside lua51.dll's allocator (function
+  0x5A80-0x6063, unlinking a free chunk; lua51.dll is the same file as RDR2's), so LuaJIT's heap was
+  corrupted earlier and the fault comes when the allocator next touches it. A whole take start (go_to with
+  the crowd, keep, the hold, 20 steps with obstacle lists, the release) left it corrupt: the next session
+  faulted within 8-11 s, 2 of 2; without keep 0 of 1; a game's first session never (4 of 4). Each part
+  alone did not, 20,000 calls or several sessions each (the probe's docstring). Stopping the collector only
+  postponed it (2.4 MB of garbage in 81 s; its restart faulted). To find: which combination (keep with the
+  hold, the steps' pauses, the script camera), with more trials; a newer RedLua build. Meanwhile a game
+  restart between GTA V takes avoids the case that faulted every time.
 - **Enhanced: the game's protection crashes it now and then.** Four times in about 18 sessions;
   all four of Rockstar's crash dumps (`%LOCALAPPDATA%\Rockstar Games\GTAV Enhanced\CrashLogs`)
   fault at `GTA5_Enhanced.exe+0x13f8980`, `mov qword ptr [0], 0x621`: a crash on purpose, in code
