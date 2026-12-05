@@ -304,13 +304,18 @@ def _instance_of(pid):
 
 
 def _instance_of_exe(arg0):
-    """The game instance an exe's Windows path (Z:\\mnt\\...\\instances\\<game>\\<k>\\game\\...) lies in: k, 0
-    for a path outside the instances (the installed game), -1 for a path not on Wine's Z: drive. A fix job
-    starting its probes after the game's environment became unreadable (2026-12-05, cyberpunk round 10: Permission
-    denied 2 h in, and the remembered pids under out/host not writable there) found the game by this."""
+    """The game instance an exe's Windows path (Z:\\mnt\\...\\instances\\<game>\\<k>\\game\\...) lies in: k
+    for a path in one of this checkout's instance folders, otherwise -1 (nobody's). A fix job starting its probes
+    after the game's environment became unreadable (2026-12-05, cyberpunk round 10: Permission denied 2 h in, and
+    the remembered pids under out/host not writable there) found the game by this. Never 0: a path outside our
+    instances is not the installed game's for sure (another checkout's instances, the capture pool's under its own
+    out folder, run offline in user namespaces whose environment is unreadable), and taking it for instance 0
+    would let a launch --close of the installed game close them; the installed game is found by its environment
+    or remembered (pids())."""
     if not arg0[:2].upper() == "Z:":
         return -1
-    return instances.owner(arg0[2:].replace("\\", "/"))
+    k = instances.owner(arg0[2:].replace("\\", "/"))
+    return k if k > 0 else -1
 
 
 def _start_time(pid):

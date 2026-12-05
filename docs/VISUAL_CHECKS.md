@@ -28,7 +28,8 @@ which of the loop's categories each tool serves: geometry, lighting or NPC, each
 | tool | reads | measures | catches | QC categories |
 |---|---|---|---|---|
 | `hold_step_check.py --game G --location L` | the game, live | (1) each view captured repeatedly in a held world: per-pixel spread (`share_std_over_4/12`, map); (2) 1/fps time steps, each view captured twice per step: flicker over the steps (`roughness`, `share_over_12`, map), change within one step (`within_step_diff`), `exposure_drift`, the game's step sizes; (3) a census of people, animals and vehicles at every step, matched by position (who left or arrived). `--shots <take>/shots.json --cameras ...` uses a take's own cameras; `--key`/`--key-after` press a key first and last (a ReShade preset); `--set k=v` an adapter setting; `--clock`, `--weather` | noise, real-time animation, exposure moving, flicker caused by steps, history settling after a step, people vanishing or popping in | live: lighting C, geometry C, NPC C |
-| `temporal_flicker.py <take>` | a take's raw frames | per camera over its clip frames: `roughness`, `share_over_12`, `brightness_jitter`, `first_step_ratio`, `exposure_drift` (whole-frame brightness against clip frame 1 from the pixels that hardly change), `brightness_steps` and `brightness_step_flags` (a step over 0.3 levels and 3x the median; a moving camera's steps over the pixels each two clip frames share, since 2026-12-05: before, every moving camera read a 3-6 level step into clip frame 2 that its pictures do not have), `brightness_blips` (fixed cameras: a single clip frame over 0.3 levels off the clip's median while its neighbours are not), `pops` (a region that jumps in one step while calm before, after and around it), maps; `--size 960x540` finds small pops | flicker in multi-frame takes, exposure drift or a flash at the start, pops (vanishing people, LOD switches, shadows switching), time-lapsing screens | take: lighting C, geometry C, NPC C |
+| `temporal_flicker.py <take>` | a take's raw frames | per camera over its clip frames: `roughness`, `share_over_12`, `brightness_jitter`, `first_step_ratio`, `exposure_drift` (whole-frame brightness against clip frame 1 from the pixels that hardly change), `brightness_steps` and `brightness_step_flags` (a step over 0.3 levels and 3x the median; a moving camera's steps over the pixels each two clip frames share, since 2026-12-05: before, every moving camera read a 3-6 level step into clip frame 2 that its pictures do not have), `brightness_blips` (fixed cameras: a single clip frame over 0.3 levels off the clip's median while its neighbours are not), `pops` (a region that jumps in one step while calm before, after and around it), `glitches` (fixed cameras: a region wrong for one clip frame only, differing from both neighbours by over 24 levels while they agree; pops leave these out; since 2026-12-05), maps; `--size 960x540` finds small pops | flicker in multi-frame takes, exposure drift or a flash at the start, pops (vanishing people, LOD switches, shadows switching), time-lapsing screens | take: lighting C, geometry C, NPC C |
+| `region_series.py <take> <camera> <x,y,w,h> [--out DIR]` | a take's raw frames | one region's mean, RGB and dark share per clip frame, its steps and a strip of the crops | following a board, an awning or a bush through a clip | take: lighting C, geometry C |
 | `sweep_flicker.py <take> [--warp] [--camera NAME]` | a take's raw frames (and shots.json for `--warp`) | along a sweep at one instant: each pose against its neighbours' average; `--warp` first turns each neighbour into this pose's view by the rotation between the cameras, so what is left is parallax and flicker (Electors' Square: roughness 16.1, warped 13.0); `--camera` measures one sweep of a take that holds several (the pool's multirig takes: 12 sweeps of 345 poses beside the cameras filmed over time) | exposure re-adapting per view, noise, real-time animation, anything that differs between cameras of one instant | take: lighting C and A (noise), geometry C |
 | `vignette_check.py --game G --location L` | the game, live | the same patch of scene at the centre of a held view and with the camera turned so it lands near each corner (`live_ratio`, 1.0 = same) | vignettes and any other darkening or brightening by position on screen | live: lighting A |
 | `exposure_check.py --game G --location L` | the game, live | a target view after holding the camera on bright and dark views | auto-exposure that re-adapts per view | live: lighting C |
@@ -156,6 +157,11 @@ leaves the dilation at 1 and slows the clock alone (session command `step`): the
 ms per step. Badlands retake: fixed cameras roughness 1.33/1.59 to 0.40/0.47, pixels over 12
 2.2%/2.9% to 0.03%/0.11%; Kabuki retake: a sign that changed picture every few clip frames shows one
 picture; a walker takes half a stride over 15 steps, as walking does.
+A held clock that still creeps runs screens ahead of the world by its creep over a clip frame's real
+time: Cyberpunk's held clock at 1/5,000 moved about 15 ms in the 76 s a clip frame of three cameras
+holds, so the Champaradise ad at the Cherry Blossom Market typed at 1.46x (QC round 10, cyberpunk-064).
+A step now takes the creep off the next step's clock (setting `clock_carry`; `probes/clock_carry_probe.py`:
+clock per step over world 1.148 -> 0.935, 1.000 expected with readings scattering 0.1, 2026-12-05).
 
 **A5. The game's clock of day runs faster than real time.** The sky, sun and clouds, and the light
 they cast, move many times faster between clip frames than the world: whole-frame brightness drifts
@@ -400,6 +406,11 @@ entries, which `npc_tracks.py` drops; the gaps it reads as vanishing). In
 `adapters/rdr2/probes/listing_probe.py` it showed in 2 of 5 game starts (the first listing after a
 step or camera move swung 21-46 people, three calls a frame later agreed); in 3 every listing was
 complete.
+Cyberpunk's obstacle queries return at most 128 entities, the nearest first, and answer only from the
+player: people 22-38 m out were first listed at clip frame 2 (QC round 10, cyberpunk-037: 10 at Cherry).
+When the world is first held the parked player now visits eight points 25 m around the spot and what the
+queries find there is kept for the take (setting `census_m`): a replay of round 10's Cherry clip listed 86
+people at clip frame 1 instead of 63, 2 first listed at clip frame 2 instead of 10 (2026-12-05).
 
 **E3. People gliding or jumping.** Feet slide, walks do not match the ground speed, or poses jump
 between clip frames: movement and animation on different clocks.
@@ -431,6 +442,12 @@ levels from clip frame to clip frame.
 Check: `temporal_flicker.py` pops and map on the far background (`--size 960x540`); the held spread
 map (detail does not switch in a held world).
 Games: GTA V Vinewood: the pops found were palm shadows (D3) rather than detail switching (open).
+Cyberpunk Badlands (QC round 10, cyberpunk-071): the gas station across the road turned into a black
+block (a far proxy) in camera 16 for one clip frame, at 8 in round 10 and at 4 and 23 in a replay, back
+the next clip frame; cause not found (not the neutral look-up, not devices off). `temporal_flicker.py`'s
+`glitches` find it. Shot again in the same held instant 420 frames later it is the same (Cyberpunk's probe
+setting `glitch_recheck`), so it is not an unsettled frame and waiting does not repair it. A Kabuki vending
+machine drawn as another model for one clip frame (7-9 blocks) is the same kind.
 
 **E6. Things missing from part of a take.** Grass or props not generated, or streamed in late.
 Check: watch the sweep's start against its end; `sweep_flicker.py` worst poses.

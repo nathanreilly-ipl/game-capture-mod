@@ -112,9 +112,12 @@ def main():
     out = os.path.abspath(os.environ["CAPTURE_OUT"])
     z = "Z:" + os.path.join(out, "instances", "cyberpunk", "7", "game", "bin", "x64", "Cyberpunk2077.exe").replace("/", "\\")
     assert proton._instance_of_exe(z) == 7, proton._instance_of_exe(z)
-    assert proton._instance_of_exe("Z:\\games\\Cyberpunk 2077\\bin\\x64\\Cyberpunk2077.exe") == 0
+    assert proton._instance_of_exe("Z:\\games\\Cyberpunk 2077\\bin\\x64\\Cyberpunk2077.exe") == -1
+    other = "Z:" + os.path.join(out + "_other", "instances", "rdr2", "2", "game", "RDR2.exe").replace("/", "\\")
+    assert proton._instance_of_exe(other) == -1, proton._instance_of_exe(other)
     assert proton._instance_of_exe("C:\\windows\\system32\\steam.exe") == -1
-    print("4 ok: an exe's Z: path names its instance (7), the installed game (0), not Z: (-1)")
+    print("4 ok: an exe's Z: path names its instance (7); outside our instances (the installed game's folder, "
+          "another checkout's instances) and off Z: it is nobody's (-1), never the installed game's")
 
 
 if __name__ == "__main__":

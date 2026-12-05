@@ -1133,6 +1133,11 @@ PC's bundle>` (50 steps, then nothing to do), the saves copied in, one start and
   of about 68). The session adds the targeting system's character search and keeps everyone it
   listed during the hold (Kabuki 68, Cherry 73, steady; docs/VISUAL_CHECKS.md E7). With the full
   crowd listed, the per-shot check now also finds cameras inside or against people it missed before.
+  The queries answer only from the player, so when the world is first held the parked player visits
+  eight points 25 m around the spot and back, and what they find there is kept for the take (setting
+  `census_m`, since 2026-12-05, QC round 10: Cherry 86 people listed at clip frame 1 instead of 63, 2
+  first listed at clip frame 2 instead of 10). Devices switched off are checked after every step and
+  switched off again (`devices_reoff` in steps.jsonl).
 - **Before and after.** `probes/replay_take.py` takes a take again from its own `shots.json` with
   settings (`--set`) or adapter attributes (`--attr`) changed, for before/after numbers without the
   camera-rig repository.
@@ -1151,6 +1156,14 @@ PC's bundle>` (50 steps, then nothing to do), the saves copied in, one start and
   sweep now shows one frame throughout; brightness jitter 0.59 to 0.045 levels of 255, roughness
   4.80 to 4.38, pixels off by more than 12 10.1% to 9.2%. Kabuki Market's sweep scored the same
   with and without it (roughness 9.54 and 9.58, jitter 0.063 and 0.062).
+  Held at 1/5,000 the clock still creeps about 15 ms over the 76 s a clip frame of three cameras
+  holds, so screens ran 1.46x between clip frames (QC round 10, cyberpunk-064); since 2026-12-05 a
+  step takes that creep off the clock (setting `clock_carry`; `probes/clock_carry_probe.py`: clock per
+  step over world 1.148 -> 0.935). With it a replay of round 10's Kabuki clip kept the board over the
+  scaffolding plain over 30 clip frames (cyberpunk-057), camera 00 roughness 0.641 -> 0.327. Probe
+  settings `glitch_recheck`, `glitch_region`, `glitch_clock_frames` (off by default) shoot a fixed
+  clip camera again in the same instant when it jumps from its last clip frame: Badlands' one-clip-frame
+  gas station drop-out (cyberpunk-071, VISUAL_CHECKS E5) was the same 420 frames later.
 - **DLSS 5** (`install cyberpunk --optiscaler`, off by default; `--dlss-nr <nvngx_dlssnr.dll>`):
   OptiScaler's DLSS 5 fork as `OptiScaler.asi` in `bin\x64\plugins`, running on the output of the
   game's own DLSS (DLAA with Ray Reconstruction, which stays on: the picture stays denoised).
