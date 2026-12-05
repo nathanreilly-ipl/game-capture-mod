@@ -108,6 +108,14 @@ def main():
     print("3 ok: pids() keeps a game process it found by its environment once the environment is unreadable "
           "(pid and start time); never one it did not find; forgets it when it ends")
 
+    # 4. the environment unreadable and nothing remembered (out/host not writable in a fix job): the exe's own path
+    out = os.path.abspath(os.environ["CAPTURE_OUT"])
+    z = "Z:" + os.path.join(out, "instances", "cyberpunk", "7", "game", "bin", "x64", "Cyberpunk2077.exe").replace("/", "\\")
+    assert proton._instance_of_exe(z) == 7, proton._instance_of_exe(z)
+    assert proton._instance_of_exe("Z:\\games\\Cyberpunk 2077\\bin\\x64\\Cyberpunk2077.exe") == 0
+    assert proton._instance_of_exe("C:\\windows\\system32\\steam.exe") == -1
+    print("4 ok: an exe's Z: path names its instance (7), the installed game (0), not Z: (-1)")
+
 
 if __name__ == "__main__":
     try:

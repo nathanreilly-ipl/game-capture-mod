@@ -303,6 +303,16 @@ def _instance_of(pid):
     return 0
 
 
+def _instance_of_exe(arg0):
+    """The game instance an exe's Windows path (Z:\\mnt\\...\\instances\\<game>\\<k>\\game\\...) lies in: k, 0
+    for a path outside the instances (the installed game), -1 for a path not on Wine's Z: drive. A fix job
+    starting its probes after the game's environment became unreadable (2026-12-05, cyberpunk round 10: Permission
+    denied 2 h in, and the remembered pids under out/host not writable there) found the game by this."""
+    if not arg0[:2].upper() == "Z:":
+        return -1
+    return instances.owner(arg0[2:].replace("\\", "/"))
+
+
 def _start_time(pid):
     """When the process started (clock ticks since boot, /proc/<pid>/stat field 22: readable when its
     environment is not), so a remembered pid taken over by another process does not count."""
@@ -358,6 +368,9 @@ def pids(exe_name):
             key = (pid, _start_time(pid))
             alive.add(key)
             inst = _instance_of(pid)
+            if inst == -1:
+                # the environment unreadable: the exe's own path (Wine's Z: drive) names the instance's folder
+                inst = _instance_of_exe(arg0)
             if inst == k:
                 found.append(pid)
                 mine.add(key)
