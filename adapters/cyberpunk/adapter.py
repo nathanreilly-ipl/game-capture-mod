@@ -241,6 +241,15 @@ Settings (job settings "adapter"):
                     modules in capture_clock.ini's order: the exe 0, Bink 1); none: all. During a
                     step every clock is slowed with the world
     clock_scale     how fast the held clock runs (0.0002; 0 makes the game quit)
+    clock_carry     take what the held clock crept since the last step off the next step (True). Held at
+                    clock_scale, the clock still runs 1/5,000 of real time, and a clip frame of three cameras
+                    holds the world about 76 s, so screens and holograms moved about 15 ms on top of every
+                    33.3 ms step: an ad at the Cherry Blossom Market typed its slogan at 1.46 times its speed
+                    (QC round 10, cyberpunk-064). With it the step moves the clock by 1/fps less the creep and
+                    the simulation by the whole step, at a time dilation up to 1/share (the game takes
+                    dilations over 1). probes/clock_carry_probe.py, Cherry, 5 steps held 24 s each
+                    (2026-12-05): the clock per step against the simulation 1.148 off, 0.935 on (1.000
+                    expected; single readings scatter by 0.1), the simulation 33.3332-33.3337 ms either way
     weather         the weather set and held at a location (24h_weather_sunny; "free" or "" leaves
                     the game's own, which may be a sandstorm)
 """
@@ -270,7 +279,7 @@ DEFAULTS = {"settle": 120, "first_settle": 240, "clock_settle": 240, "park_depth
             "weather": "24h_weather_sunny", "devices_off_m": 60.0,
             "lock_exposure": "meter", "meter_views": 7, "accumulate": 8, "accumulate_gap": 4, "hold_clock": True, "clock_scale": 0.0002, "lock_white_point": True,
             "bloom": False, "restir_gi": False, "settle_far": 420, "far_m": 0.5, "far_deg": 15.0,
-            "step_settle": 600, "neutral_frames": 30}
+            "step_settle": 600, "neutral_frames": 30, "clock_carry": True}
 
 
 def _rz(deg):
@@ -327,6 +336,8 @@ class CyberpunkAdapter(Adapter):
         self.engine_options = {}   # engine options set for the session (setting engine_options), as the game reads them back
         self._pose_fix = np.zeros(3)   # a steady offset of the rendered camera, made up for (recover)
         self.clock_held = False    # the real-time clock held by our clock plug-in
+        self._held_since = None    # when the clock was last held (time.time()): it creeps at clock_scale since
+        self.last_clock_share = 1.0   # the share of the last step the held clock moved (clock_carry)
         self.clock = None          # what the clock plug-in last answered
         self.dlss5 = OptiScalerLive(os.path.join(paths.bin_dir(), "plugins"))   # DLSS 5, if installed
         self.white_point = None    # DLSS 5's white point held for the take, if any
@@ -674,6 +685,7 @@ class CyberpunkAdapter(Adapter):
                                       + (" %s" % mask if mask else "")) if hold else "run")
         self.clock_held = hold
         self.clock = {k[len("clock_"):]: v for k, v in r.items() if k.startswith("clock_")}
+        self._held_since = time.time() if hold else None
         if hold:
             self.sess.cmd("wait", 10)
 
@@ -837,7 +849,15 @@ class CyberpunkAdapter(Adapter):
             # the clock our plug-in holds drives the game's frame time: slowing it alone, with no
             # time dilation, moves the simulation and everything on that clock (screens, foliage)
             # by the same step (session command step; see Time steps above)
-            r = self.sess.cmd("step", "%.9f %.9g" % (aim, float(self.settings["clock_scale"])), timeout=300)
+            share = 1.0
+            if self.settings.get("clock_carry") and self._held_since is not None:
+                # the held clock crept at clock_scale since the last step (or the hold): screens and
+                # holograms ran that much ahead, so this step moves the clock that much less (QC cyberpunk-064)
+                crept = float(self.settings["clock_scale"]) * (time.time() - self._held_since)
+                share = max(0.25, (aim - crept) / aim)
+            r = self.sess.cmd("step", "%.9f %.9g 0.000002 %.6f" % (aim, float(self.settings["clock_scale"]), share), timeout=300)
+            self._held_since = time.time()
+            self.last_clock_share = share
         else:
             r = self.sess.cmd("advance", "%.9f %.6f" % (aim, float(self.settings["step_dilation"])), timeout=300)
         if self.subject_hidden:
@@ -846,7 +866,13 @@ class CyberpunkAdapter(Adapter):
         self._time_ahead += got - seconds
         self._stepped = True
         self._steps_taken += 1
-        return {"advanced_s": got, "ticks": int(r["frames"]), "sim_time": float(r["sim_time"]), "aim_s": round(aim, 9)}
+        out = {"advanced_s": got, "ticks": int(r["frames"]), "sim_time": float(r["sim_time"]), "aim_s": round(aim, 9)}
+        if self.clock_held:
+            out["clock_share"] = round(self.last_clock_share, 4)
+        if "devices_reoff" in r:
+            # switched-off devices found on again after the step and switched off again (cyberpunk-071)
+            out["devices_reoff"] = int(r["devices_reoff"])
+        return out
 
     def instant(self):
         """The simulation clock, to 0.1 ms: it stands still while the world is held."""

@@ -393,9 +393,14 @@ return function(ctx)
 	-- slowest the game tolerates); below that the dilation takes the last microseconds. Ends held:
 	-- dilation HOLD, the clock at hold_scale. advance (above) instead slows only the simulation,
 	-- with the clock released, so what runs on the clock moved 1.67 s per 1/30 s step.
+	local device_hooks = {}   -- devices_recheck, set below (devices)
 	function handlers.step(args, reply, fail)
 		local a = numbers(args)
 		local target, floor, tol = a[1] or (1 / 30), a[2] or 0.0002, a[3] or 0.000002
+		-- share of the step the held clock moves (4th argument, 1 by default): what the clock crept while
+		-- held since the last step is taken off this one, the simulation still moving the whole step with a
+		-- time dilation of up to 1/share (adapter setting clock_carry; QC cyberpunk-064)
+		local share = math.max(math.min(a[4] or 1, 1), 0.25)
 		local s0 = sim_time()
 		local frames, last = 0, nil
 		local dts = {}   -- the last real frame times: a frame can take several times the one before
@@ -423,6 +428,7 @@ return function(ctx)
 				ts:SetTimeDilation(REASON, HOLD)
 				frozen = true
 				pcall(remember_around)
+				local ok_d, reoff = pcall(function() return device_hooks.recheck() end)
 				-- held as rtclock hold asked: during the step every clock moves with the world (the
 				-- frame time follows the game's), between steps only the masked ones are held
 				if hold_mask then
@@ -431,7 +437,8 @@ return function(ctx)
 					set_clock(floor)
 				end
 				return ctx.after(3, function()
-					reply({ string.format('advanced_s=%.9f', sim_time() - s0), 'frames=' .. frames, 'trace=' .. table.concat(trace, ' ') })
+					reply({ string.format('advanced_s=%.9f', sim_time() - s0), 'frames=' .. frames,
+						'devices_reoff=' .. (ok_d and reoff or -1), 'trace=' .. table.concat(trace, ' ') })
 				end)
 			end
 			dts[frames % 4 + 1] = real_dt
@@ -443,9 +450,9 @@ return function(ctx)
 			-- twentieth of real time: a new scale takes effect a frame late (the per-frame trace),
 			-- and a slow frame after quick ones overshot a step by up to 7 ms at a fifth and 1/4
 			local want = left / (8 * dt_hi)   -- clock seconds per real second
-			local scale = math.min(0.05, math.max(want, floor))
+			local scale = math.min(0.05, math.max(want * share, floor))
 			set_clock(scale)
-			ts:SetTimeDilation(REASON, math.max(math.min(1, want / scale), 0.000002))
+			ts:SetTimeDilation(REASON, math.max(math.min(1 / share, want / scale), 0.000002))
 			ctx.after(1, tick)
 		end
 		ts:SetTimeDilation(REASON, HOLD)
@@ -789,6 +796,20 @@ return function(ctx)
 		return n
 	end
 	ctx.defer(function() pcall(devices_on) end)
+	-- switched-off devices found on again (QC round 10, cyberpunk-071: a vending machine at Kabuki was another,
+	-- lit model in one clip frame only) are switched off again; run after every time step, the count answered
+	local function devices_recheck()
+		local n = 0
+		for _, e in ipairs(switched_off) do
+			if select(2, pcall(function() return e:GetDevicePS():IsON() end)) == true then
+				if pcall(function() e:GetDevicePS():ForceDisableDevice() end) then
+					n = n + 1
+				end
+			end
+		end
+		return n
+	end
+	device_hooks.recheck = devices_recheck
 	function handlers.devices(args, reply)
 		local what, radius = (args or ''):match('^(%S+)%s*(%S*)')
 		if what == 'on' then
