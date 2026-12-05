@@ -175,6 +175,17 @@ player at all at these steps; the round's stop (n:2, 9.4 m, facing 97 degrees of
 0.30 m from another walker crossing its path, who slowed too, then walking round him) is two
 walkers giving way. Walkers crossing at 0.30 m centre to centre without slowing happen in either
 run (the game's own: people pass through each other, witcher3-039/042).
+Walkers passing through each other are not made more frequent by the take's steps (QC round 11,
+witcher3-047/049, probes/pass_probe.py, Novigrad Docks, 2026-12-05). A take's step gives each frame about
+1 ms of game time, against 28-36 ms in play. The world was run in 0.25 s steps from the take's step pose
+with the camera turning, alternating 20 s segments of 240 frames a step (1.04 ms, as a take) and 7-9
+frames a step (a frame's game time as in play), and the people within 45 m were followed by handle. With
+tiny frames: 23 encounters closer than 0.5 m centre to centre in 749 walker-seconds (1.84 a walker-minute;
+segments 1.21, 2.39, 1.61), 8 under 0.35 m. With play-like frames: 20 in 713 (1.68; segments 2.26, 1.64,
+0.77), 15 under 0.35 m. The play-like segments were stepped as well, held between steps; the world was not
+run unbroken. The game's steering does react, but too weakly and too late: round 11's n:5 and n:8 walk
+head-on with 0.23 m between their paths, and the gap opens to only 0.49 m by the time they have passed
+(closest 0.30 m).
 
 Frames. ReShade (dxgi.dll beside the exe) and our capture add-on; since the script cannot write
 the add-on's request file, the adapter asks for each frame itself (adapters/common/frames.py),
