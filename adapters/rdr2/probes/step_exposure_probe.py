@@ -39,7 +39,11 @@ exposure value the game reports):
     steplock    with --shots, once per method (steplock:<method>): --lock-steps time steps at the view
                 (back near the start), the lock taken again by <method> (none, lock, unlock_lock,
                 unlock_settle_lock, refreeze_lock, reset_lock), then --trace-views of the take's views
-                traced as sweeptrace: which way of taking the lock after a step holds it
+                traced as sweeptrace: which way of taking the lock after a step holds it (plaza,
+                2026-12-05: none 48.13 -> 41.24 over 100 views; lock again 47.50 -> 47.52; unlock and
+                lock, unlock 90 ticks and lock, refreeze and lock, RESET_ADAPTATION and lock all within
+                0.03. The adapter now locks again after every step: after 45 pre-roll steps 48.22 ->
+                48.22 over 200 views)
     sweephold   once, with --shots: the camera through the take's clip-frame-1 cameras in order, a
                 take's settle each, for --sweep-s seconds of the held world, then the view captured,
                 then after each of --after-steps time steps (a take's clip frame after its sweeps: the

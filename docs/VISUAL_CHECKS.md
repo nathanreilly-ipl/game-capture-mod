@@ -205,7 +205,19 @@ Games: Cyberpunk re-adapts per view: forced average luminance bisected to match 
 (jitter along a sweep 2.12 to 0.45) until 2026-12-02, when it had a floor (B3); now auto-exposure
 settled on the median-bright of 7 of the take's views and held by the held real-time clock
 (`lock_exposure` "meter": drift 1.0003/0.9997 over 15 steps at Badlands). RDR2: the photo-mode lock holds (target
-71.58, 73.9 right after the sky, 71.58 later, 71.62 after a dark view; 2026-11-24). GTA V adapts
+71.58, 73.9 right after the sky, 71.58 later, 71.62 after a dark view; 2026-11-24), but only until
+the first time step: the photo mode's defreeze drops it, and from then on the eye of the held world
+adapts frame by frame to the views shot. Saint Denis plaza, 2026-12-05
+(`adapters/rdr2/probes/step_exposure_probe.py` through the take's clip-frame-1 views at 40 ticks):
+no step since the lock 48.49 -> 48.48 over 200 views; after 5 steps 48.13 -> 41.24 over 100 views,
+-23% over 732; per frame, not per cut (10 ticks a view -1.2, 120 ticks -8.8 per 50 views);
+RealityFX off the same. The short checks missed it: held at one view nothing moves (45.55 +- 0.03
+over 150 s), and the eye moves too little in 40 ticks after a bright view to show. It was capture
+QC's frame-1 flash and the 8-20% drift of the fixed cameras (plaza, theater and Valentine takes of
+2026-12-04). Fixed the same day: the adapter takes the lock again after every step, once (a relock
+before every pose leaked: 48.48 -> 38.63 over 200 views); through the adapter, after 45 pre-roll
+steps 48.22 -> 48.22 over 200 views and 48.24 after 327 more. A take's check: `sweeptrace` and
+`steplock` in the probe; `exposure_by_frame` in `temporal_flicker.py` over a retake. GTA V adapts
 slowly even in a held world: a view came back 0.4 levels brighter after 67 frames on a brighter
 view, and cycling three views over steps moved the frame 1.2-1.4 levels (Vinewood, 2026-11-23,
 `adapters/gtav/probes/step_exposure_probe.py`); `SET_EXPOSURETWEAK` did not hold it (open).
@@ -219,7 +231,8 @@ Games: RDR2: the lakeshore's "white flash" (-11%) was the clock (A5). Left, with
 time: a smooth 2-4% over the first 10 clip frames in takes at Saint Denis and Rhodes, up or down,
 not seen in `hold_step_check.py` at the same place; ruled out: the obstacle checks, the order of
 the cameras, the view showing during a step, an eye not yet adapted at the lock, a clock jump;
-a pre-roll turned it around (open). Kingdom Come: Deliverance (Rattay pillory ring, measured
+a pre-roll turned it around. Most likely the lock dropped at every step (B1, fixed 2026-12-05):
+`hold_step_check.py` shows few views between steps, a take many; to be confirmed on a retake. Kingdom Come: Deliverance (Rattay pillory ring, measured
 2026-11-24): every camera 1.1-2.8% brighter from clip frame 2 to 11, then flat to 0.1%; the same
 rise on all eight cameras, so the exposure: its eye adapts on game time, which a hold stops (so
 `exposure_check.py` in a held world saw nothing) and each step runs, towards whatever view is

@@ -27,7 +27,21 @@ Settings (job settings "adapter"):
                   locked on ("last" leaves whichever shot came last). The photo-mode exposure lock holds
                   only while the world is frozen: in a step the eye adapts towards the view on screen, so
                   the clips drifted -8% to +2.5% over their first 12-18 clip frames and then held, the
-                  sign set by the views the steps happened to show (QC round 4, rdr2-009, 2026-12-03)
+                  sign set by the views the steps happened to show (QC round 4, rdr2-009, 2026-12-03).
+                  Nor does the lock hold in the held world after a step: the photo mode's defreeze drops
+                  it, and the eye then adapts frame by frame to the views shot. So every step ends with
+                  the lock taken again, once (not before every pose: a relock per pose leaked, 48.48 ->
+                  38.63 over 200 views). Saint Denis plaza, 2026-12-05 (probes/step_exposure_probe.py,
+                  the take's 732 clip-frame-1 views at 40 ticks): held at one view 150 s, 45.55 +- 0.03;
+                  through the views with no step since the lock, 48.49 -> 48.48 over 200 views; after 5
+                  steps 48.13 -> 41.24 over 100 views, -23% over 732 (per frame: 10 ticks a view -1.2,
+                  120 ticks -8.8 per 50 views); after 5 steps and the lock again 47.50 -> 47.52 (unlock
+                  and lock, a refreeze or RESET_ADAPTATION first held as well). RealityFX off changed
+                  nothing (47.07 -> 34.48 against 48.15 -> 34.47 over 400 views). This was capture QC's
+                  frame-1 flash and the 8-20% exposure drift over the fixed cameras of the plaza,
+                  theater and Valentine takes of 2026-12-04. With the relock (the same probe through
+                  the adapter): after 45 pre-roll steps 48.22 -> 48.22 over 200 views, 48.24 after 327
+                  more, then 48.23-48.28 over 5 steps
     park_height   metres to park the hidden player above the location during a take (10; 0 =
                   stay at the spot). Measured 2026-11-20: 200 m costs no render detail; in Rhodes
                   10, 30 and 200 m did not change the number of people near the spot
@@ -120,6 +134,7 @@ class RDR2Adapter(Adapter):
         self.hwnd = None
         self.subject_hidden = False
         self.frozen = False
+        self.exposure_locked = False   # the take's photo-mode exposure lock, taken again after every step
         self._step_debt = 0.0      # world time the earlier steps of a take missed by (advance)
         self.last_size = None
         self._parked_from = None
@@ -334,6 +349,7 @@ class RDR2Adapter(Adapter):
         self._step_shot = first_shot
         self.sess.cmd("wait", self.settings["first_settle"])
         self.sess.cmd("exposure", "lock")
+        self.exposure_locked = True
         if self.settings.get("lock_white_point") and os.path.exists(os.path.join(self.dlss5.folder, "OptiScaler.asi")):
             # DLSS 5's automatic white point follows each view like an auto-exposure: hold what it
             # settled on for this first shot (adapters/common/optiscaler_live.py)
@@ -358,6 +374,8 @@ class RDR2Adapter(Adapter):
         if self.settings.get("step_view") == "first" and getattr(self, "_step_shot", None):
             self.set_camera(self._step_shot)    # the eye adapts during a step: always to the locked view
         r = self.sess.cmd("advance", "%.9f %.4f" % (max(target, 0.0), self.settings["step_scale"]), timeout=120)
+        if self.exposure_locked:
+            self.sess.cmd("exposure", "lock")   # the defreeze dropped it (step_view, 2026-12-05)
         advanced = float(r["advanced_s"])
         self._step_debt = target - advanced
         return {"advanced_s": advanced, "asked_s": float(seconds), "carried_in_s": round(target - float(seconds), 9),
@@ -454,6 +472,7 @@ class RDR2Adapter(Adapter):
 
     def end_frozen(self):
         try:
+            self.exposure_locked = False
             self.sess.cmd("exposure", "unlock")
             if self.clock_rate0:
                 self.sess.cmd("clockrate", self.clock_rate0)
