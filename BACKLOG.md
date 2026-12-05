@@ -620,11 +620,15 @@ step above, and a 32-camera moving sample at Vinewood passed QC; no full take ye
   previous unit had left up answered its first look and then nothing after the second, a long teleport
   (`pose`, `wait 45` and `capture view` each wait redlua.Session's 30 s); once after 22 looks; once a
   session never answered its command 0. The scouts noted remote teleports failing to stream and views
-  underground. Not a time-out too short: what follows never answers either, so the game or its script
-  thread hangs. Takes teleport once and the worker restarts a game that goes quiet; scouting reached its
-  locations anyway (17 passed). To find: whether the heartbeat stops too (the game hung) or only the
-  session job; a `focus` and a streaming wait at the target before the look; a game restart between scout
-  units.
+  underground. Not a time-out too short: RedLua faults. Caught live on instance 2 at 18:17 (game started
+  18:14:39, session 18:16:37, about a minute into its first look after a long teleport): Script Hook V's
+  dialog "An exception occurred while executing RedLua.asi ... lua51.dll+0x00005C83. Last called native
+  0", the heartbeat stopped, the game still running behind the dialog (239% CPU), the ground beyond the
+  yard not streamed. The same offset as the RedLua faults below (Legacy, and Enhanced's census runs):
+  inside the Lua core, not a native. Takes teleport once and the worker restarts a game whose heartbeat
+  stops; scouting reached its locations anyway (17 passed). To try, on a GTA V instance of our own: the
+  collector stopped during a session and run between commands; whether a long teleport's streaming alone
+  sets it off.
 - **Enhanced: the game's protection crashes it now and then.** Four times in about 18 sessions;
   all four of Rockstar's crash dumps (`%LOCALAPPDATA%\Rockstar Games\GTAV Enhanced\CrashLogs`)
   fault at `GTA5_Enhanced.exe+0x13f8980`, `mov qword ptr [0], 0x621`: a crash on purpose, in code
