@@ -23,6 +23,9 @@ exposure value the game reports):
                 --every-s seconds for --hold-s seconds of the held world (a take's clip frame 1 is shot
                 there: in the Saint Denis plaza take of 2026-12-04 it read 1.25 -> 1.08 of the steady
                 brightness over its first minute)
+    sweeptrace  once, with --shots: as sweephold, but back on the view and captured every --trace-every
+                views (the drift's time course); then the photo-mode lock taken again (unlock, lock) and
+                captured, then RESET_ADAPTATION and captured
     sweephold   once, with --shots: the camera through the take's clip-frame-1 cameras in order, a
                 take's settle each, for --sweep-s seconds of the held world, then the view captured,
                 then after each of --after-steps time steps (a take's clip frame after its sweeps: the
@@ -71,6 +74,7 @@ def main(argv=None):
     ap.add_argument("--every-s", type=float, default=6.0, help="preroll: seconds between captures while held")
     ap.add_argument("--sweep-s", type=float, default=300.0, help="sweephold: seconds through the take's views")
     ap.add_argument("--after-steps", type=int, default=5, help="sweephold: steps after the hold, a capture after each")
+    ap.add_argument("--trace-every", type=int, default=50, help="sweeptrace: views between captures of the view")
     ap.add_argument("--label", default="")
     a = ap.parse_args(argv)
     out = os.path.join(capture_paths.OUT, "probes", "rdr2_step_exposure", time.strftime("%Y%m%d_%H%M%S") + ("_" + a.label if a.label else ""))
@@ -130,6 +134,36 @@ def main(argv=None):
                     time.sleep(max(0.0, t0 + t + a.every_s - time.time()))
                 report["cases"][case] = vals
                 print("preroll  %s" % "  ".join("%.0fs %.2f (ev %.3f)" % v for v in vals), flush=True)
+                continue
+            if case == "sweeptrace":
+                with open(a.shots, encoding="utf-8") as f:
+                    views = json.load(f)["steps"][0]["shots"]
+                vals.append(("0s 0 views",) + shot())
+                t0, k = time.time(), 0
+                while time.time() - t0 < a.sweep_s:
+                    ad.set_camera(views[k % len(views)])
+                    ad.wait_frames(int(ad.settings["settle"]))
+                    k += 1
+                    if k % a.trace_every == 0:
+                        ad.set_camera(view)
+                        ad.wait_frames(int(ad.settings["settle"]))
+                        vals.append(("%.0fs %d views" % (time.time() - t0, k),) + shot())
+                ad.set_camera(view)
+                ad.wait_frames(int(ad.settings["settle"]))
+                vals.append(("end %d views" % k,) + shot())
+                ad.sess.cmd("exposure", "unlock")
+                ad.sess.cmd("exposure", "lock")
+                ad.wait_frames(int(ad.settings["settle"]))
+                vals.append(("relocked",) + shot())
+                ad.wait_frames(120)
+                vals.append(("relocked +120",) + shot())
+                ad.sess.cmd("exposure", "adapt 1")
+                ad.wait_frames(int(ad.settings["settle"]))
+                vals.append(("reset adaptation",) + shot())
+                ad.wait_frames(120)
+                vals.append(("reset +120",) + shot())
+                report["cases"][case] = vals
+                print("sweeptrace %s" % "  ".join("%s %.2f" % v[:2] for v in vals), flush=True)
                 continue
             if case == "sweephold":
                 with open(a.shots, encoding="utf-8") as f:
