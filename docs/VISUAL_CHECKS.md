@@ -365,6 +365,13 @@ Games: GTA V, 2026-11-23: with the multipliers at 0 the game still removed 5 peo
 within 150 m over 30 steps at Vinewood (50-130 m out). The session now makes everyone within
 `keep_radius` (150 m) its own for the take (command `keep`) and gives them back at the end: 0
 people gone, 1 car at the 150 m edge; the Vinewood retake has no person popping.
+Not every `npc_tracks.py` pop is in the pictures: in RDR2 the obstacle list itself loses people. Saint
+Denis park path take (2026-12-04): 71 people listed at clip frame 19, 59 at 20, 69 at 21, 57 at 50, 50
+at 52 (batches of "vanishes" and "appears" at the same spots); the man behind the fence at 11.97 m,
+listed only at frames 1-19 and 52-95, stands there in near_temporal_22 at frames 19, 20, 21, 30, 51,
+52, 96 and 100, and a walker unlisted from frame 50 still walks in near_temporal_19 at 49-60. So look
+at the crops (`seen_by`, `--draw`) before calling an RDR2 pop real; the Valentine take's batches are
+the same. The cause is under `adapters/rdr2/probes/listing_probe.py` (open, 2026-12-05).
 
 **E3. People gliding or jumping.** Feet slide, walks do not match the ground speed, or poses jump
 between clip frames: movement and animation on different clocks.
