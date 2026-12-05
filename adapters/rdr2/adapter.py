@@ -62,7 +62,14 @@ Settings (job settings "adapter"):
                   (population: held, kept). Checked live: kept people listed as not owned (0 of 30)
                   and deleted with their group (a rider: 3). Once in eight releases the game stopped
                   answering right after (the next teleport, 2026-12-05 08:21); the worker restarts a
-                  game that goes quiet
+                  game that goes quiet. The release gives everyone back at once, and what keep
+                  reports owned (left alone) is the game's own scripts' (probes/release_probe.py,
+                  factory lane, 2026-12-05: a freshly started game's first keep, nothing kept before,
+                  owned 29 of 95 within 150 m, 5 of 66 a minute earlier right after the teleport;
+                  mission entities 99 held -> 30 at once on the release of 66; those 30 gone or
+                  given back by the game within 41 s; a keep after that owned 4). The pool's takes
+                  saw owned 5, 9 and 33 (a retake 41 s after a release); a script's entity in a
+                  camera is a retake, never a delete
     lock_white_point  with DLSS 5 installed (OptiScaler.asi in the game folder), hold its white point
                   for the take at what its meter settled on for the first shot, after the exposure
                   lock (True). Left on automatic it meters every view: in Saint Denis, 2026-11-22,
