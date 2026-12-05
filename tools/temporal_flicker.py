@@ -32,6 +32,11 @@ speed leave only their edges); flicker, which changes and changes back, does not
                      level of detail switching, a shadow or reflection jumping (a moving limb next to
                      it in the step before or after makes it motion, not a pop). Each pop is a clip frame and
                      a box (x, y, w, h as fractions of the frame); `pops.png` per camera draws them
+    glitches         regions wrong for one clip frame only: clip frame i differs from both neighbours by over
+                     24 levels while the neighbours agree (under 6) there; pops leave these out. Something
+                     missing or black in one picture (cyberpunk-071: a gas station replaced by a black block
+                     in one clip frame). `glitches.png` draws them on the first glitched clip frame. Fixed
+                     cameras only: on a moving camera parallax makes them mean little
 
 and a map of where it happens per camera (mean over the clip frames, x8).
 
@@ -126,6 +131,29 @@ def pops(fs, frames):
     return sorted(found, key=lambda p: -p["blocks"])
 
 
+def glitches(fs, frames):
+    """Regions that change in one step and change back in the next: clip frame i differs from both
+    neighbours by over POP_JUMP while the neighbours agree with each other (under POP_CALM). pops() leaves
+    these out on purpose (the step after is not calm); they are a thing missing, black or wrong for one
+    clip frame only (QC cyberpunk-071: Badlands' gas station canopy and front replaced by a black block in
+    camera 16 at clip frame 8 alone). A moving camera sees parallax everywhere, so its glitches mean little."""
+    found = []
+    for i in range(1, len(fs) - 1):
+        a = np.abs(fs[i] - fs[i - 1]).mean(axis=2)
+        b = np.abs(fs[i + 1] - fs[i]).mean(axis=2)
+        back = np.abs(fs[i + 1] - fs[i - 1]).mean(axis=2)
+        m = (a > POP_JUMP) & (b > POP_JUMP) & (back < POP_CALM)
+        h, w = m.shape
+        blocks = m[: h - h % BLOCK, : w - w % BLOCK].reshape(h // BLOCK, BLOCK, w // BLOCK, BLOCK).mean(axis=(1, 3)) > 0.15
+        for y0, x0, y1, x1, n in components(blocks):
+            if n < 2:
+                continue
+            found.append({"clip_frame": frames[i], "box": [round(x0 * BLOCK / w, 3), round(y0 * BLOCK / h, 3),
+                                                            round((x1 - x0) * BLOCK / w, 3), round((y1 - y0) * BLOCK / h, 3)],
+                          "blocks": n})
+    return sorted(found, key=lambda p: -p["blocks"])
+
+
 def draw_pops(path, found, out):
     from PIL import ImageDraw
     im = Image.open(path).convert("RGB")
@@ -154,6 +182,7 @@ def measure(shots):
     worst = sorted(range(len(per)), key=lambda i: -per[i])[:5]
     n = len(per)
     found = pops(fs, frames)
+    glitched = glitches(fs, frames)
     # The whole frame getting brighter or darker, apart from anything that moves: per clip frame,
     # its brightness against clip frame 1's over the pixels that changed less than a quarter (an exposure
     # change multiplies every pixel alike; a passing cart or person does not count)
@@ -211,6 +240,7 @@ def measure(shots):
             "first_step": round(steps[0], 3), "first_step_ratio": round(steps[0] / later, 2) if later else None,
             "worst": [{"clip_frame": frames[i + 1], "roughness": round(per[i], 3)} for i in worst],
             "pop_count": len(found), "pops": found[:20],
+            "glitch_count": len(glitched), "glitches": glitched[:20],
             "exposure_drift": drift[-1], "exposure_drift_range": [min(v for v in drift if v), max(v for v in drift if v)],
             "exposure_by_frame": drift}, heat / n
 
@@ -238,6 +268,10 @@ def main(argv):
                 Image.fromarray(np.clip(heat * 8, 0, 255).astype(np.uint8)).save(os.path.join(out, name + "_flicker_x8.png"))
                 if r["pops"]:
                     draw_pops(shots[len(shots) // 2][1], r["pops"], os.path.join(out, name + "_pops.png"))
+                if r["glitches"]:
+                    by = dict(shots)
+                    g = r["glitches"][0]["clip_frame"]
+                    draw_pops(by[g], r["glitches"], os.path.join(out, name + "_glitches.png"))
     if out:
         with open(os.path.join(out, "temporal_flicker.json"), "w", encoding="utf-8") as f:
             json.dump(results, f, indent=1)

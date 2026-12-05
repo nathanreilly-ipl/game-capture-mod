@@ -393,9 +393,14 @@ return function(ctx)
 	-- slowest the game tolerates); below that the dilation takes the last microseconds. Ends held:
 	-- dilation HOLD, the clock at hold_scale. advance (above) instead slows only the simulation,
 	-- with the clock released, so what runs on the clock moved 1.67 s per 1/30 s step.
+	local device_hooks = {}   -- devices_recheck, set below (devices)
 	function handlers.step(args, reply, fail)
 		local a = numbers(args)
 		local target, floor, tol = a[1] or (1 / 30), a[2] or 0.0002, a[3] or 0.000002
+		-- share of the step the held clock moves (4th argument, 1 by default): what the clock crept while
+		-- held since the last step is taken off this one, the simulation still moving the whole step with a
+		-- time dilation of up to 1/share (adapter setting clock_carry; QC cyberpunk-064)
+		local share = math.max(math.min(a[4] or 1, 1), 0.25)
 		local s0 = sim_time()
 		local frames, last = 0, nil
 		local dts = {}   -- the last real frame times: a frame can take several times the one before
@@ -423,6 +428,7 @@ return function(ctx)
 				ts:SetTimeDilation(REASON, HOLD)
 				frozen = true
 				pcall(remember_around)
+				local ok_d, reoff = pcall(function() return device_hooks.recheck() end)
 				-- held as rtclock hold asked: during the step every clock moves with the world (the
 				-- frame time follows the game's), between steps only the masked ones are held
 				if hold_mask then
@@ -431,7 +437,8 @@ return function(ctx)
 					set_clock(floor)
 				end
 				return ctx.after(3, function()
-					reply({ string.format('advanced_s=%.9f', sim_time() - s0), 'frames=' .. frames, 'trace=' .. table.concat(trace, ' ') })
+					reply({ string.format('advanced_s=%.9f', sim_time() - s0), 'frames=' .. frames,
+						'devices_reoff=' .. (ok_d and reoff or -1), 'trace=' .. table.concat(trace, ' ') })
 				end)
 			end
 			dts[frames % 4 + 1] = real_dt
@@ -443,9 +450,9 @@ return function(ctx)
 			-- twentieth of real time: a new scale takes effect a frame late (the per-frame trace),
 			-- and a slow frame after quick ones overshot a step by up to 7 ms at a fifth and 1/4
 			local want = left / (8 * dt_hi)   -- clock seconds per real second
-			local scale = math.min(0.05, math.max(want, floor))
+			local scale = math.min(0.05, math.max(want * share, floor))
 			set_clock(scale)
-			ts:SetTimeDilation(REASON, math.max(math.min(1, want / scale), 0.000002))
+			ts:SetTimeDilation(REASON, math.max(math.min(1 / share, want / scale), 0.000002))
 			ctx.after(1, tick)
 		end
 		ts:SetTimeDilation(REASON, HOLD)
@@ -493,6 +500,41 @@ return function(ctx)
 		teleport(parked.x, parked.y, parked.z - depth, parked.yaw)
 		anchor = nil
 		ctx.after(3, function() reply() end)
+		return ASYNC
+	end
+	-- census d: the parked player moved d metres to eight sides of its spot (still under the ground, world held) and
+	-- back, everything the queries find from there remembered. A query returns at most 128 entities, the nearest
+	-- first, so from the spot alone people 22-38 m out were first listed at clip frame 2 (QC cyberpunk-037). Cherry,
+	-- 2026-12-05: 71 people from the spot, 143 with the four sides at 25 m; back at the spot to the millimetre.
+	function handlers.census(args, reply)
+		if not (frozen and parked) then
+			error('census needs a held world and a parked player')
+		end
+		local d = numbers(args)[1] or 25
+		local offs = {}
+		for k = 0, 7 do
+			offs[#offs + 1] = { d * math.cos(k * math.pi / 4), d * math.sin(k * math.pi / 4) }
+		end
+		local i = 0
+		local function nxt()
+			i = i + 1
+			if i > #offs then
+				teleport(parked.x, parked.y, parked.z - (parked.depth or 12), parked.yaw)
+				anchor = nil
+				return ctx.after(5, function()
+					local n = 0
+					for _ in pairs(known) do n = n + 1 end
+					reply({ 'census_known=' .. n })
+				end)
+			end
+			teleport(parked.x + offs[i][1], parked.y + offs[i][2], parked.z - (parked.depth or 12), parked.yaw)
+			ctx.after(5, function()
+				pcall(remember_around)
+				nxt()
+			end)
+		end
+		pcall(remember_around)
+		nxt()
 		return ASYNC
 	end
 	local function unpark()
@@ -789,6 +831,20 @@ return function(ctx)
 		return n
 	end
 	ctx.defer(function() pcall(devices_on) end)
+	-- switched-off devices found on again (QC round 10, cyberpunk-071: a vending machine at Kabuki was another,
+	-- lit model in one clip frame only) are switched off again; run after every time step, the count answered
+	local function devices_recheck()
+		local n = 0
+		for _, e in ipairs(switched_off) do
+			if select(2, pcall(function() return e:GetDevicePS():IsON() end)) == true then
+				if pcall(function() e:GetDevicePS():ForceDisableDevice() end) then
+					n = n + 1
+				end
+			end
+		end
+		return n
+	end
+	device_hooks.recheck = devices_recheck
 	function handlers.devices(args, reply)
 		local what, radius = (args or ''):match('^(%S+)%s*(%S*)')
 		if what == 'on' then
