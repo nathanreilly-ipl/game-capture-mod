@@ -498,7 +498,8 @@ about 23:00 UTC, waiting for Kelvin's word to Nathan. **Which captures since 202
 capture capture QC has, as soon as the pool marks its take done (`done` in take.json), reviewed or not; his
 verdict follows as the set a row is in: accepted in `ue_multirig_beta_game_captures`, no verdict yet in
 `_pending`, his retake in `_retake`, his drop in `_rejected` ("Game captures", "(QC pending)", "(QC: retake)",
-"(QC: rejected)"); nothing is withdrawn. The paragraphs below on which captures and withdrawals describe
+"(QC: rejected)"); nothing is withdrawn. First list published 2026-12-05 01:07Z (frontdesk, dry runs exactly {add: N}): gc27253886 in "Game
+captures", gc41228737, gc12452954 and gc20921528 in "(QC pending)"; the page has 198 rows. The paragraphs below on which captures and withdrawals describe
 the rule of 2026-12-04.
 
 **Where (Nathan, 2026-12-04 evening):** Tim Chen's STDM UE Beta page,
