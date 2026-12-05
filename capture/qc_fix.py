@@ -220,6 +220,29 @@ def ensure_clone(path, log=log):
     return path
 
 
+def salvage(job, log=log):
+    """An interrupted fix job's work, kept: in the clone of the slot it ran on, if that still has the job's
+    branch checked out, everything changed is committed on the branch and the branch pushed to the main
+    repository, so that the resumed job (on any slot) starts from it. Before this (2026-12-05), the next job
+    on that slot reset the clone and the work was lost."""
+    path = clone_dir(job["slot"]) if job.get("slot") is not None else None
+    if not path or not os.path.isdir(os.path.join(path, ".git")):
+        return None
+    if _git(path, "rev-parse", "--abbrev-ref", "HEAD", check=False) != job["branch"]:
+        return None
+    try:
+        if _git(path, "status", "--porcelain", check=False):
+            _git(path, "add", "-A")
+            _git(path, "commit", "-q", "-m", "wip: %s, interrupted (the QC host moved); resumed from here" % job["id"])
+        _git(path, "push", "-q", "-f", "origin", "%s:refs/heads/%s" % (job["branch"], job["branch"]))
+        head = _git(path, "rev-parse", "HEAD")
+        log("fix job %s: its work kept on %s (%s)" % (job["id"], job["branch"], head[:9]))
+        return head
+    except (RuntimeError, subprocess.SubprocessError) as ex:
+        log("fix job %s: its work could not be kept: %s" % (job["id"], ex))
+        return None
+
+
 def checkout(path, branch, start, log=log):
     """branch checked out in the clone: made at `start` (a commit or ref of the main repository), or
     taken as the main repository has it when start is None (a denied fix). Untracked files go, but
@@ -482,8 +505,11 @@ def run_fix(job_id, slot, s=None):
     clone = ensure_clone(clone_dir(slot))
     again = bool(job.get("attempts"))            # denied or interrupted: its own branch, its session resumed
     resume = job.get("session_id") if again else None
-    if again:
+    if again and _git(REPO, "rev-parse", "-q", "--verify", "refs/heads/" + job["branch"], check=False):
         head = checkout(clone, job["branch"], None)
+    elif again:                                  # interrupted before anything reached the main repository
+        log("%s is not in the main repository: the resumed job starts again from its base" % job["branch"])
+        head = checkout(clone, job["branch"], job.get("base") or "origin/master")
     else:
         head = checkout(clone, job["branch"], "origin/master")
         set_job(job_id, base=head)
@@ -906,6 +932,7 @@ class Fixers:
         st = load_state()
         for g, v in st["games"].items():
             if v.get("stage") == "fixing" and v.get("job") and (st["jobs"].get(v["job"]) or {}).get("state") == "running":
+                salvage(st["jobs"][v["job"]])
                 set_job(v["job"], state="queued")
                 set_game(g, stage="denied", job=v["job"])     # back first in line, its session resumed
                 log("fix job %s was interrupted: it resumes first" % v["job"])

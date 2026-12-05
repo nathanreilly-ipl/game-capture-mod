@@ -11,7 +11,8 @@ origin standing in for the main repository and GitHub.
    with its note; approve --merged records a merge made by hand.
 4. The hand-off check: a missing triage line and an unknown id are problems; no commits at all is
    "nothing" (triage applied, no round job).
-5. A host restart: a fix job left running resumes first; a round job left running runs again.
+5. A host restart: a fix job left running resumes first, its uncommitted work committed and pushed on its
+   branch; a round job left running runs again.
 6. The fixers' sandbox command line: the job's own out/ at out/'s real path, the shared parts read-only
    (out/host entry by entry, its logs/ the job's own), the repository's out link, the clone writable, the
    main working copy absent; bubblewrap inside capture/landlock.py, no PID namespace.
@@ -169,15 +170,22 @@ def main():
     qc_fix.set_game("gameA", stage="rounding", job=ja)
     reviewed("gameF", 1, "2026-12-03T12:00:00", ["gameF-001"])
     jf = qc_fix.new_fix_job("gameF", s)
-    qc_fix.set_job(jf, state="running", session_id="abc", attempts=1)
+    bf = qc_fix.load_state()["jobs"][jf]["branch"]
+    cf = qc_fix.ensure_clone(qc_fix.clone_dir(5))                  # the slot it ran on: work not committed
+    qc_fix.checkout(cf, bf, "origin/master")
+    with open(os.path.join(cf, "adapters", "gameF_wip.py"), "w") as f:
+        f.write("W = 1\n")
+    qc_fix.set_job(jf, state="running", session_id="abc", attempts=1, slot=5)
     qc_fix.Fixers(s)
     st = qc_fix.load_state()["games"]
     assert st["gameA"]["stage"] == "merged" and st["gameF"]["stage"] == "denied", st
+    assert git(repo, "show", "%s:adapters/gameF_wip.py" % bf) == "W = 1"   # kept on its branch in the main repo
     c = qc_fix.candidates(s)
     assert ("round", "gameA", ja) in c and ("fix", "gameF", jf) in c
     cmd = qc_fix.step_command(dict(s, jobid="123"), 2, "fix", jf)
     assert cmd[:2] == ["srun", "--jobid=123"] and cmd[cmd.index("-n") + 1] == "1" and "--gres=gpu:1" in cmd, cmd
-    print("5 ok: after a host restart the round job runs again and the interrupted fix resumes first; a step is one task")
+    print("5 ok: after a host restart the round job runs again and the interrupted fix resumes first, its uncommitted work "
+          "kept on its branch in the main repository; a step is one task")
 
     # 6
     clone = qc_fix.ensure_clone(qc_fix.clone_dir(7))
