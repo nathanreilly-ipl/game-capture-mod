@@ -63,38 +63,38 @@ def main():
         raise AssertionError("a take without temporal view 00 must be refused")
     except SystemExit:
         pass
-    # which captures go to the hub, and their QC tag (Nathan, 2026-12-04: all but those fully rejected)
+    # which captures go to the page, and their QC tag (Nathan, 2026-12-05: every finished capture, rejects tagged)
+    import tempfile
+    take = tempfile.mkdtemp()
     rv = {"state": "reviewed", "suggest": "look", "spots": [{}, {}], "summary": "s", "finished_at": "t"}
-    assert deliver.wanted({"review": rv})
-    assert not deliver.wanted({"review": dict(rv, state="queued")})
-    assert not deliver.wanted({"review": dict(rv, suggest="drop")})                       # fully rejected
-    assert deliver.wanted({"review": dict(rv, suggest="drop"), "decision": {"action": "accept"}})   # his word wins
-    assert not deliver.wanted({"review": rv, "decision": {"action": "drop"}})
-    assert deliver.wanted({"review": dict(rv, suggest="retake")})
+    assert deliver.wanted({"take_dir": take, "review": rv})
+    assert deliver.wanted({"take_dir": take, "review": {"state": "queued"}})                   # before its review
+    assert deliver.wanted({"take_dir": take, "review": dict(rv, suggest="drop")})              # a suggested drop
+    assert deliver.wanted({"take_dir": take, "review": rv, "decision": {"action": "drop"}})    # his drop: tagged
+    assert not deliver.wanted({"take_dir": os.path.join(take, "gone"), "review": rv})          # no take, nothing
     t = deliver.qc_tag("rdr2", "c1", {"review": rv, "location": {"id": "loc"}})
     assert t["status"] == "pending" and t["verdict"] is None and t["review"]["suggest"] == "look" and t["review"]["spots"] == 2
     t = deliver.qc_tag("rdr2", "c1", {"review": rv, "decision": {"action": "retake", "reason": "r", "at": "x"}})
     assert t["status"] == "retake" and t["reason"] == "r" and t["decided_at"] == "x"
-    assert not deliver.wanted({"review": rv, "decision": {"action": "retake"}})       # his retake: not shipped
     # the publisher's queue (no mail sent here): the set a row belongs in, against the set the publisher last heard of
-    import tempfile
     deliver.ROOT = tempfile.mkdtemp()
     tag = deliver.qc_tag("rdr2", "c1", {"review": rv, "location": {"id": "loc"}})
     A, P = deliver.SETS["accepted"], deliver.SETS["pending"]
     deliver.queue("gc1", "c1", tag)                                        # new, no verdict: the pending set
     deliver.queue("gc2", "c2", dict(tag, status="accepted"))               # accepted, was pending: a move
-    deliver.queue("gc3", "c3", dict(tag, status="dropped"))                # dropped after it was published: withdraw
-    deliver.queue("gc4", "c4", dict(tag, status="dropped"))                # dropped before anyone heard of it: nothing
+    deliver.queue("gc3", "c3", dict(tag, status="dropped"))                # dropped after it was published: moved
+    deliver.queue("gc4", "c4", dict(tag, status="retake"))                 # retaken before anyone heard of it: new
     q = deliver._load_queue()
     q["published"] = {"gc2": P, "gc3": A}
     m = deliver.plan_mail(q)
-    assert [h for h, _ in m["publish"][P]] == ["gc1"] and A not in m["publish"], m
-    assert [(h, was) for h, _, was in m["move"]] == [("gc2", P)] and m["move"][0][1]["set"] == A, m
-    assert [(h, was) for h, _, was in m["withdraw"]] == [("gc3", A)], m
-    print("3 ok: the publisher's list: new rows into the pending set, a verdict moves a row to the accepted set, a drop "
-          "withdraws it (and nothing for a capture dropped before the publisher heard of it)")
-    print("2 ok: every reviewed capture but a suggested drop goes to the hub (Nathan's accept wins, his drop stops it); "
-          "the QC tag is pending until his verdict")
+    R, T = deliver.SETS["dropped"], deliver.SETS["retake"]
+    assert [h for h, _ in m["publish"][P]] == ["gc1"] and [h for h, _ in m["publish"][T]] == ["gc4"], m
+    assert sorted((h, was, it["set"]) for h, it, was in m["move"]) == [("gc2", P, A), ("gc3", A, R)], m
+    assert m["withdraw"] == [] and all(s_ in deliver.LABELS for s_ in deliver.SETS.values()), m
+    print("3 ok: the publisher's list: new rows into the pending set, a verdict moves a row to its set (accepted, "
+          "retake, rejected); nothing is withdrawn")
+    print("2 ok: every capture with its take goes to the page, reviewed or not, a suggested or decided drop too; the "
+          "QC tag is pending until his verdict")
     print("1 ok: a multirig rig becomes multirig's plan (groups, kinds, times, CV-world poses, subject box, "
           "jobs; only captured cameras; random temporal slots dropped); the hash is stable gc + 8 digits")
 

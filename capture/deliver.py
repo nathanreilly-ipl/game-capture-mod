@@ -10,16 +10,15 @@ for them; first for the STDM Data Hub, withdrawn from there the same evening for
     capture deliver <game> <capture id> [--upload]  one capture: lay out, verify, depth previews, tar (and ship)
     capture deliver <game> <capture id> --test --upload   under _test/ (multirig-ship rule 4)
 
-Which captures (Nathan, 2026-12-04: "upload all captures that didn't get fully rejected by capture pre-review,
-and then it should get automatically updated with QC tags based on my verdict"): every reviewed capture
-whose capture review did not suggest a drop (or that Nathan accepted), in one hub batch, game_captures. Each
+Which captures (Nathan, 2026-12-05, replacing his rule of 2026-12-04 that left out suggested drops): every
+capture capture QC has, as soon as the pool marks its take done, reviewed or not, in one batch, game_captures. Each
 carries a QC tag (qc_tag: pending / accepted / retake / dropped, with the review's suggestion) in its combo json
 and in <hash>.qc.json beside it; when Nathan's verdict changes, the watch uploads the new <hash>.qc.json and
 <prefix>/game_captures/qc_status.json (every shipped capture's tag). The hub's viewer reads none of these: a row
 changes only when the publisher publishes it again (publisher, 2026-12-04), so every change is queued
 (out/deliver/game_captures/hub_queue.json) and mailed to the publisher (claude-mail, PUBLISHER) as one list at most
-once an hour. The QC status shows on the hub as the set a row is in (SETS: accepted in ue_multirig_beta_game_captures,
-no verdict yet in ue_multirig_beta_game_captures_pending); a dropped or retaken capture's row is withdrawn.
+once an hour. The QC status shows on the page as the set a row is in (SETS: accepted in ue_multirig_beta_game_captures,
+no verdict yet in _pending, Nathan's retake in _retake, his drop in _rejected); nothing is withdrawn.
 
 The contract (MyProjectSynthetic .claude/skills/multirig-ship, section 1): per capture, under
 <prefix>/<batch>/<hash>/, <hash>.tar (one uncompressed tar of delivery/, every member a regular file),
@@ -345,11 +344,13 @@ STATUS = {"accept": "accepted", "retake": "retake", "drop": "dropped", None: "pe
 RETRY_S = 3600                 # a failed ship is tried again after an hour
 PUBLISHER = os.environ.get("CAPTURE_HUB_PUBLISHER") or "kelvin.cai@cw-eu/frontdesk"   # claude-mail address
 MAIL_S = 3600                  # the publisher hears of changes at most once an hour, as one list
-# the hub shows a QC status only as the set a row is in (publisher, 2026-12-04: its viewer filters by set; it reads
-# no tag of ours): accepted rows in SET, rows without a verdict yet in SET_pending; dropped and retaken rows are
-# withdrawn (the retake comes back as a new capture, a new hash)
-SETS = {"accepted": SET, "pending": SET + "_pending"}
-LABELS = {SET: "Game captures", SET + "_pending": "Game captures (QC pending)"}
+# the page shows a QC status only as the set a row is in (publisher, 2026-12-04: its viewer filters by set; it
+# reads no tag of ours). Every capture stays on the page (Nathan, 2026-12-05: a reject marks it, it is not taken
+# away): accepted in SET, no verdict yet in SET_pending, his retake in SET_retake (captured again: the new take is
+# a new capture), his drop in SET_rejected
+SETS = {"accepted": SET, "pending": SET + "_pending", "retake": SET + "_retake", "dropped": SET + "_rejected"}
+LABELS = {SET: "Game captures", SET + "_pending": "Game captures (QC pending)",
+          SET + "_retake": "Game captures (QC: retake)", SET + "_rejected": "Game captures (QC: rejected)"}
 
 
 def qc_tag(game, cid, e):
@@ -367,14 +368,11 @@ def qc_tag(game, cid, e):
 
 
 def wanted(e):
-    """Whether a capture goes to the hub: reviewed, and not fully rejected (the review suggested a drop and
-    Nathan did not accept it, or Nathan dropped it or had it retaken before it shipped)."""
-    rv, act = e.get("review") or {}, (e.get("decision") or {}).get("action")
-    if rv.get("state") != "reviewed":
-        return False
-    if act == "accept":
-        return True
-    return rv.get("suggest") != "drop" and act not in ("drop", "retake")
+    """Whether a capture goes to the page: every capture capture QC has (Nathan, 2026-12-05: "every finished
+    capture should be shipped automatically, even though he can still reject it later; his feedback tag then
+    follows"). Capture QC lists a take only once the pool marks it done (qc_captures.scan), so a capture here
+    is complete; reviewed or not, suggested for a drop or not, its QC tag says where it stands."""
+    return bool(e.get("take_dir")) and os.path.isdir(e["take_dir"])
 
 
 def index(prefix=PREFIX):
@@ -411,14 +409,16 @@ def sync(upload=True, log=print):
                     out = {"shipped": False, "reason": "%s: %s" % (type(ex).__name__, ex)}
                 with qc_captures._ledger(g) as led:
                     led["captures"][cid]["delivery"] = (
-                        {"hash": out["hash"], "prefix": out["prefix"], "set": SET, "at": out["at"],
-                         "qc_status": tag["status"], "qc_verdict": tag["verdict"]} if out.get("shipped") else
+                        {"hash": out["hash"], "prefix": out["prefix"], "set": SETS.get(tag["status"]), "at": out["at"],
+                         "qc_status": tag["status"], "qc_verdict": tag["verdict"], "qc_review": tag["review"]["suggest"]}
+                        if out.get("shipped") else
                         {"failed": out.get("reason"), "failed_at": time.time(), "attempts": int(d.get("attempts") or 0) + 1})
                 log("%s: %s" % (cid, "shipped %s" % out["hash"] if out.get("shipped") else "NOT shipped: %s" % out.get("reason")))
                 if out.get("shipped"):
                     queue(out["hash"], cid, tag)
                 changed += 1
-            elif (d.get("qc_status"), d.get("qc_verdict")) != (tag["status"], tag["verdict"]):
+            elif (d.get("qc_status"), d.get("qc_verdict"), d.get("qc_review")) != (
+                    tag["status"], tag["verdict"], tag["review"]["suggest"]):
                 if not upload:
                     log("%s: would retag %s -> %s" % (cid, d.get("qc_status"), tag["status"]))
                     continue
@@ -434,9 +434,11 @@ def sync(upload=True, log=print):
                     continue
                 with qc_captures._ledger(g) as led:
                     led["captures"][cid]["delivery"].update(qc_status=tag["status"], qc_verdict=tag["verdict"],
+                                                            qc_review=tag["review"]["suggest"],
                                                             qc_at=time.strftime("%Y-%m-%dT%H:%M:%S"))
-                log("%s: QC tag %s -> %s" % (cid, d.get("qc_status"), tag["status"]))
-                queue(d["hash"], cid, tag)
+                log("%s: QC tag %s -> %s (review %s)" % (cid, d.get("qc_status"), tag["status"], tag["review"]["suggest"]))
+                if SETS.get(tag["status"]) != SETS.get(d.get("qc_status")):
+                    queue(d["hash"], cid, tag)                    # the row changes set: the publisher moves it
                 changed += 1
     if changed and upload:
         err = put_json(index(), "%s/%s/qc_status.json" % (PREFIX, BATCH))
