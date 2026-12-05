@@ -166,6 +166,20 @@ clip frame 1 to 2, 1.0-1.1 after; the shading of a whole shutter and a vending m
 stairs 1-2 m on), as round 7's takes had it (first_step_ratio 2.0-2.6). Taking the pre-roll's last 10 steps
 at the metered view, as every step after a shot is, did not change it (camera 00 2.01, camera 16 2.83).
 
+What is drawn in a held world (QC round 11, 2026-12-05, probes/proxy_probe.py at the Cherry Blossom Market, camera 00's
+first pose). The once-per-take switches of round 11 were all a change of what is drawn, not of light: Badlands' bush
+turning paler and finer at clip frame 15 with the smoker beside it lit the same (cyberpunk-003), Kabuki's board at 10
+(cyberpunk-057), and at Cherry two men at the head of the stairs not drawn in clip frames 1-25, the bag one of them
+carries hanging in the air, drawn from 26 (cyberpunk-078; both listed all along, their distances from the parked
+player smooth through 25-26, 37.39->37.34 and 42.17->42.22 m, so no distance threshold). What the game draws depends on
+where the parked player has been: a census in one held instant changed 585 blocks of 16 px (over 20 levels) of camera
+00's picture (a woman on the stairs drawn, steam on, an ad screen and the structure behind it gone), and with the
+player standing at the rig, world held, the picture is the post-census one; parked again, 23 blocks from it. Running
+the real-time clock 90-300 frames with the world held, the camera at the shot or turned 180 degrees, changed 2-24
+blocks (screens, steam). A character's mesh components are not the switch: full meshes are on for everyone within
+about 33-35 m of the parked player and the proxy beyond (people the census passed near keep full meshes out to 46 m),
+but switching 23 people's full meshes on changed nothing drawn (0 blocks).
+
 HUD: the UI's "Empty" game context removes all of it (minimap, quest tracker, calls, hints).
 
 Saving is locked by the loader mod whenever a save is loaded, so nothing the adapter does (moving
@@ -266,6 +280,7 @@ Settings (job settings "adapter"):
                     Cherry clip, clip frames 1-4 (probes/replay_take.py): people listed at clip frames 1/2 and those
                     first listed at 2 (tools/npc_tracks.py pops): round 10 63/73, 10 pops; four sides 75/79, 4 pops;
                     eight sides 86/88, 2 pops (33 and 35 m out, near the 40 m reach)
+    census_each_step  the census (census_m) again after every time step, the world held (False; What is drawn)
     glitch_recheck  frames before a fixed clip camera is shot again in the same instant when its shot differs from its
                     last clip frame in 12 or more 6x6 blocks (of 480x270) by over 24 levels; the shot closer to the
                     last clip frame is kept, both counts logged (glitch_recheck in the capture log) (0: off; 420
@@ -322,7 +337,7 @@ DEFAULTS = {"settle": 120, "first_settle": 240, "clock_settle": 240, "park_depth
             "lock_exposure": "meter", "meter_views": 7, "accumulate": 8, "accumulate_gap": 4, "hold_clock": True, "clock_scale": 0.0002, "lock_white_point": True,
             "bloom": False, "restir_gi": False, "settle_far": 420, "far_m": 0.5, "far_deg": 15.0,
             "step_settle": 600, "neutral_frames": 30, "clock_carry": True,
-            "census_m": 25.0, "glitch_recheck": 0,
+            "census_m": 25.0, "census_each_step": False, "glitch_recheck": 0,
             "glitch_clock_frames": 0}
 
 
@@ -1017,6 +1032,11 @@ class CyberpunkAdapter(Adapter):
             r = self.sess.cmd("advance", "%.9f %.6f" % (aim, float(self.settings["step_dilation"])), timeout=300)
         if self.subject_hidden:
             self._park()
+            if self.settings.get("census_each_step") and float(self.settings.get("census_m") or 0) > 0:
+                # the parked player moved to eight sides and back after every step, the world held: what the game
+                # draws is re-evaluated at every clip frame (see census_each_step in the settings)
+                self.sess.cmd("census", "%.1f" % float(self.settings["census_m"]), timeout=60)
+                self._park()
         got = float(r["advanced_s"])
         self._time_ahead += got - seconds
         self._stepped = True
@@ -1027,6 +1047,11 @@ class CyberpunkAdapter(Adapter):
         if "devices_reoff" in r:
             # switched-off devices found on again after the step and switched off again (cyberpunk-071)
             out["devices_reoff"] = int(r["devices_reoff"])
+        if abs(got - aim) > 2e-5 and r.get("trace"):
+            # a step off its aim by more than 20 us (QC round 11, cyberpunk-073: Badlands' step into clip frame 22
+            # took 15 frames, not about 100, and ran 0.29 ms over): its last frames (simulation ms / real frame ms /
+            # clock scale) go into steps.jsonl, so the frame that overshot can be seen
+            out["trace_tail"] = " ".join(str(r["trace"]).split()[-24:])
         return out
 
     def instant(self):

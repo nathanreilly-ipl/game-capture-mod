@@ -1136,7 +1136,12 @@ PC's bundle>` (50 steps, then nothing to do), the saves copied in, one start and
   The queries answer only from the player, so when the world is first held the parked player visits
   eight points 25 m around the spot and back, and what they find there is kept for the take (setting
   `census_m`, since 2026-12-05, QC round 10: Cherry 86 people listed at clip frame 1 instead of 63, 2
-  first listed at clip frame 2 instead of 10). Devices switched off are checked after every step and
+  first listed at clip frame 2 instead of 10). What the game draws in a held world depends on where the
+  parked player has been: a census in one held instant changed 585 blocks of 16 px of Cherry's camera 00,
+  towards what is drawn with the player standing at the rig, while running the real-time clock 90-300
+  frames changed 2-24 (`probes/proxy_probe.py`, 2026-12-05, QC round 11; the once-per-take switches of
+  cyberpunk-003/057/078 are such changes of what is drawn; `census_each_step`, off, repeats the census
+  after every step). Devices switched off are checked after every step and
   switched off again (`devices_reoff` in steps.jsonl).
 - **Before and after.** `probes/replay_take.py` takes a take again from its own `shots.json` with
   settings (`--set`) or adapter attributes (`--attr`) changed, for before/after numbers without the

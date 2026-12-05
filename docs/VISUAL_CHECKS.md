@@ -411,6 +411,12 @@ player: people 22-38 m out were first listed at clip frame 2 (QC round 10, cyber
 When the world is first held the parked player now visits eight points 25 m around the spot and what the
 queries find there is kept for the take (setting `census_m`): a replay of round 10's Cherry clip listed 86
 people at clip frame 1 instead of 63, 2 first listed at clip frame 2 instead of 10 (2026-12-05).
+Objects hanging in the air (a bag, a held item) where nobody is drawn: in Cyberpunk a person listed by the
+obstacle query can be left undrawn for many clip frames and drawn all at once later (QC round 11,
+cyberpunk-078: two men at the head of Cherry's stairs, clip frames 1-25, a bag one of them carries hanging
+in the air, both listed all along with their distances from the parked player smooth through 25-26).
+What the game draws in a held world depends on where the parked player has been (README, Cyberpunk).
+Check: pops shared by the fixed cameras at one clip frame (`temporal_flicker.py`); open the frames before.
 
 **E3. People gliding or jumping.** Feet slide, walks do not match the ground speed, or poses jump
 between clip frames: movement and animation on different clocks.
