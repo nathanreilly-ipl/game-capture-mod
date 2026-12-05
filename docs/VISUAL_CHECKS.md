@@ -371,7 +371,12 @@ at 52 (batches of "vanishes" and "appears" at the same spots); the man behind th
 listed only at frames 1-19 and 52-95, stands there in near_temporal_22 at frames 19, 20, 21, 30, 51,
 52, 96 and 100, and a walker unlisted from frame 50 still walks in near_temporal_19 at 49-60. So look
 at the crops (`seen_by`, `--draw`) before calling an RDR2 pop real; the Valentine take's batches are
-the same. The cause is under `adapters/rdr2/probes/listing_probe.py` (open, 2026-12-05).
+the same. The cause (open, BACKLOG): RedLua's `allpeds` at times returns a block of the pool twice
+and leaves others out with the total right (the park path list held 1629 duplicates in 6901
+entries, which `npc_tracks.py` drops; the gaps it reads as vanishing). In
+`adapters/rdr2/probes/listing_probe.py` it showed in 2 of 5 game starts (the first listing after a
+step or camera move swung 21-46 people, three calls a frame later agreed); in 3 every listing was
+complete.
 
 **E3. People gliding or jumping.** Feet slide, walks do not match the ground speed, or poses jump
 between clip frames: movement and animation on different clocks.

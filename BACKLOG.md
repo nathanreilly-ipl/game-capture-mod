@@ -204,6 +204,16 @@ GTA V Enhanced (fixed cameras before: roughness 0.21-0.90, Vinewood 0.8-1.1% of 
   `hold_step_check.py` runs on 2026-11-23/24, each during its per-step census of people (with and
   without `keep`); without the census the run went through. Takes list obstacles once per clip
   frame and went through. Watch the worker logs for restarts.
+- [ ] **RDR2's obstacle list loses people in some sessions** (VISUAL_CHECKS E2, 2026-12-05). RedLua's
+  `allpeds` at times returns a block of the pool twice and leaves others out, the total right (park path
+  take: 1629 duplicates in 6901 entries, every clip frame; counts 71/59/69 at clip frames 19-21 while the
+  people stay in the pictures). npc_tracks drops the duplicates (same centre) but reads the gaps as
+  people vanishing; the cameras' check can miss someone in the gap. `adapters/rdr2/probes/listing_probe.py`:
+  in 2 of 5 game starts the first listing after a step or a camera move swung 21-46 people while three
+  calls a frame later agreed; in the other 3 every listing was complete at once, 5 and 45 ticks after a
+  step. To try: a fresh buffer per call and the union of 2-3 calls deduplicated by position (a Lua change:
+  tell the pool before `install --only scripts`), or `GET_PED_NEARBY_PEDS` as a second source; then a
+  take whose npc_tracks has no gaps at people the pictures show.
 - [ ] **Aliasing**, slight in general and in the far background (Legion Square, right edge near
   the truck, camera 00). The game runs DLSS under Proton (nvngx_dlss loaded, settings.xml DLAA,
   sharpening 0.8). Options: sharpening 0; rendering 3840x2160 and scaling down.
