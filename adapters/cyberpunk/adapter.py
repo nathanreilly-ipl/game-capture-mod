@@ -268,13 +268,21 @@ Settings (job settings "adapter"):
                     eight sides 86/88, 2 pops (33 and 35 m out, near the 40 m reach)
     glitch_recheck  frames before a fixed clip camera is shot again in the same instant when its shot differs from its
                     last clip frame in 12 or more 6x6 blocks (of 480x270) by over 24 levels; the shot closer to the
-                    last clip frame is kept, both counts logged (glitch_recheck in the capture log) (420; 0: off).
-                    QC round 10, cyberpunk-071: Badlands' gas station canopy and front a black block in camera 16 for
-                    one clip frame (round 10 at 8, 39 blocks in temporal_flicker's glitches; a replay at 4, 37)
+                    last clip frame is kept, both counts logged (glitch_recheck in the capture log) (0: off; 420
+                    when probing). QC round 10, cyberpunk-071: Badlands' gas station canopy and front a black block
+                    in camera 16 for one clip frame (round 10 at 8, 39 blocks in temporal_flicker's glitches; a
+                    replay at 4, 37). Off by default since it repaired nothing: in a Badlands replay with it at 420
+                    (2026-12-05) the drop-out came at clip frames 7 and 12 and was the same 420 frames later
+                    (between 0); 22 rechecks in all, the rest a smoker's hand and head close to camera 16 (real
+                    motion, alike in both shots), each costing about 25 s
     glitch_region   [x, y, w, h] (fractions of the frame): only this part of a fixed camera's picture is compared for
                     glitch_recheck (none: all of it); for probing one place
     glitch_clock_frames  when the shot again (glitch_recheck) is the same, frames the real-time clock runs with the
-                    world held before a third shot (30; 0: none); the clock's lead is taken off the next steps
+                    world held before a third shot (0: none); the clock's lead is taken off the next steps. Off:
+                    in a Badlands replay with 30 (2026-12-05) the 16 rechecks (camera 16, clip frames 9-23, all the
+                    smoker's head turning) ran the clock 16-17 s each at the game's ~2 frames/s, far more than
+                    clock_carry takes off in a step (at most 3/4 of 1/fps), and the station did not drop out at
+                    all, so whether a clock run brings it back is not known
     clock_carry     take what the held clock crept since the last step off the next step (True). Held at
                     clock_scale, the clock still runs 1/5,000 of real time, and a clip frame of three cameras
                     holds the world about 76 s, so screens and holograms moved about 15 ms on top of every
@@ -314,8 +322,8 @@ DEFAULTS = {"settle": 120, "first_settle": 240, "clock_settle": 240, "park_depth
             "lock_exposure": "meter", "meter_views": 7, "accumulate": 8, "accumulate_gap": 4, "hold_clock": True, "clock_scale": 0.0002, "lock_white_point": True,
             "bloom": False, "restir_gi": False, "settle_far": 420, "far_m": 0.5, "far_deg": 15.0,
             "step_settle": 600, "neutral_frames": 30, "clock_carry": True,
-            "census_m": 25.0, "glitch_recheck": 420,
-            "glitch_clock_frames": 30}
+            "census_m": 25.0, "glitch_recheck": 0,
+            "glitch_clock_frames": 0}
 
 
 def _rz(deg):
