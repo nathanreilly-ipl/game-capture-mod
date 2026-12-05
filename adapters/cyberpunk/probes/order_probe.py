@@ -30,6 +30,7 @@ def main(argv):
     ap.add_argument("--probe", required=True)
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--set", action="append", default=[])
+    ap.add_argument("--neutral", type=int, default=0, help="frames at a neutral pose (the probe's position, looking straight up) before the probe")
     a = ap.parse_args(argv)
     tk = json.load(open(os.path.join(a.take, "take.json")))
     shots = json.load(open(os.path.join(a.take, "shots.json")))
@@ -54,6 +55,9 @@ def main(argv):
         for r in range(a.rounds):
             for p in prevs:
                 for which, sh in (("prev", p), ("probe", probe)):
+                    if which == "probe" and a.neutral:
+                        ad.set_camera(dict(sh, fwd=[0.0, 0.0, 1.0], up=[0.0, 1.0, 0.0], right=[-1.0, 0.0, 0.0]))
+                        ad.sess.cmd("wait", a.neutral, timeout=120)
                     ad.set_camera(sh)
                     path = os.path.join(out, "%d_%s_%s.bmp" % (r, p["name"], which))
                     info = ad.capture(path, None)
