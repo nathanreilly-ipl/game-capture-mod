@@ -120,7 +120,17 @@ slows the clock alone (session command step), so both move by the step; the cloc
 clock_scale, and the last microseconds are taken by the dilation. A step lands within its tolerance (2 us) unless a
 slow frame comes at its end: Cherry's step into clip frame 5 in QC round 9 took 33.54 ms (18 frames; the others
 33.331-33.336, cyberpunk-062). What a step runs over or under is taken off the next one (advance, _time_ahead), so
-clip frame n stays at n/fps of world time as The Witcher 3's does.
+clip frame n stays at n/fps of world time as The Witcher 3's does. Held, the clock still runs at clock_scale (1/5,000),
+and a clip frame of three cameras holds the world about 76 s, so what runs on the clock moved about 15 ms more per clip
+frame than the world (QC round 10, cyberpunk-064: a Cherry ad typing its slogan at 1.46 times its speed). A step now
+moves the clock by 1/fps less that creep, the world by the whole step, at a time dilation over 1 (clock_carry;
+probes/clock_carry_probe.py, 2026-12-05: clock per step over world 1.148 -> 0.935, the world's steps unchanged).
+A replay of round 10's Kabuki clip with it (and census_m, below), all 30 clip frames: the large board over the
+scaffolding stayed plain throughout (camera 00, crop 0.57,0.0,0.07,0.18, tools/region_series.py: 104.16-104.48,
+largest step 0.32; round 10: 105.1 at clip frame 12, black blotches from 13, 75.9, recovering by about 2.5 a frame,
+cyberpunk-057), and camera 00 roughness 0.641 -> 0.327, brightness jitter 0.071 -> 0.025, pops 3 -> 0 (camera 16
+0.542 -> 0.440, 0.025 -> 0.019). The once-per-take switches came only with the held clock (Mid-clip changes); with
+the clock now at the world's pace one was not seen in that take.
 
 People and vehicles near the rig (obstacles): the game's query (GetEntitiesAroundObject) returns at most
 128 entities, props and devices included, and which 128 changes with a time step or a new camera pose. At
@@ -131,7 +141,14 @@ around the rig it listed 28 people after the hold, 42 right after a step, 31 a m
 targeting system's search for characters (TSQ_NPC, its own limit of 128 parts, no props) and remembers what
 every listing and every step's end finds while the world is held, listing it as long as it stays in the
 world (cam_session.lua, obstacles): Kabuki 68 people from the first listing on, unchanged through steps,
-poses and shots; Cherry 65 at the first listing, 73 after the first step, then unchanged.
+poses and shots; Cherry 65 at the first listing, 73 after the first step, then unchanged. Those 8-10 more were
+there all along: a query from the parked spot found 71 people, from eight points 25 m around it 194 entities
+(Cherry, 2026-12-05). So when the world is first held the parked player is moved to those points and back and what
+they find is remembered (census_m): a replay of round 10's Cherry clip listed 86 people at clip frame 1 and 88 at
+2 (round 10: 63 and 73), 2 first listed at clip frame 2 instead of 10 (tools/npc_tracks.py pops).
+Devices switched off are checked after every time step and switched off again if on (devices_reoff in steps.jsonl;
+QC round 10, cyberpunk-071: a Kabuki vending machine was another, lit model in one clip frame only). Switching
+them off is not what swaps that model: at camera 16's pose it is the same with devices on and off (2026-12-05).
 
 Mid-clip changes, what they are not (QC round 7, 2026-12-04, probes/replay_take.py: a take's own shots
 again): Badlands' bush and grass shadows changing once per clip (cyberpunk-003/046: clip frames 26, 28, 19
