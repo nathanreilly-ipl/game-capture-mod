@@ -492,10 +492,14 @@ the site. Rounds reviewed on Windows before (over S3) were imported with `captur
 
 ### Game captures on the STDM UE Beta page
 
-**On hold (2026-12-04, about 23:00 UTC):** Kelvin's side (through the publisher, frontdesk) says game captures are
-not approved for any published page yet; the publisher withdrew gc27253886 from the Beta page too (195 -> 194
-rows) and publishes no game captures until Kelvin tells Nathan directly where they go. qc-deliver is removed;
-do not add it again (nor mail the publisher lists) until Nathan says so. Our deliveries stay in S3.
+**Shipping again since 2026-12-05 (Kelvin to Nathan: "Don't put it there. Put it in" the Beta page; Nathan: ship
+there now, automatically).** The publisher had withdrawn gc27253886 from the Beta page too on 2026-12-04 at
+about 23:00 UTC, waiting for Kelvin's word to Nathan. **Which captures since 2026-12-05 (Nathan):** every
+capture capture QC has, as soon as the pool marks its take done (`done` in take.json), reviewed or not; his
+verdict follows as the set a row is in: accepted in `ue_multirig_beta_game_captures`, no verdict yet in
+`_pending`, his retake in `_retake`, his drop in `_rejected` ("Game captures", "(QC pending)", "(QC: retake)",
+"(QC: rejected)"); nothing is withdrawn. The paragraphs below on which captures and withdrawals describe
+the rule of 2026-12-04.
 
 **Where (Nathan, 2026-12-04 evening):** Tim Chen's STDM UE Beta page,
 synthetic.faux.place/sites/tim.chen/stdm_data_ue_beta_qc (Kelvin's word), not the STDM Data Hub: the hub's
