@@ -180,6 +180,22 @@ blocks (screens, steam). A character's mesh components are not the switch: full 
 about 33-35 m of the parked player and the proxy beyond (people the census passed near keep full meshes out to 46 m),
 but switching 23 people's full meshes on changed nothing drawn (0 blocks).
 
+What the view the world runs at does (QC round 12, 2026-12-06, replays of round 12's Badlands and Kabuki clips,
+probes/replay_take.py). Every time step and its step_settle are taken at the metered view, and the things that went
+wrong in round 12 were mostly behind it: Badlands' gas station (cyberpunk-071, horizontal dot with the metered view's
+forward -0.92) and Kabuki's group of four not drawn at 27-28 (cyberpunk-081, -0.98). Tried, each one replay of 30 clip
+frames (bush switch: camera 16 crop 0.175,0.4,0.138,0.156; station: temporal_flicker glitches in 0.15,0.156,0.212,0.111):
+streaming culling off (engine_options Streaming/Culling/Fallback Enabled and Streaming/Culling VisibilityQuery false):
+bush at 27, station at 24, camera 00's vegetation worse (-0.47 into 28). The pre-roll's last 90 of 150 steps at the
+metered view (preroll_meter_steps 90): camera 00's first step ordinary (first_step_ratio 2.37 -> 1.06), bush at 10/11,
+station at 9, 14, 19. Steps and step_settle at camera 16's view (step_view / step_camera near_temporal_16): at Badlands
+the bush already in its later state at clip frame 1 and the station only at 2, brightness jitter 0.05-0.07 -> 0.02-0.03;
+at Kabuki camera 00, then behind the step view, had the board over the scaffolding blotched black from 17 (cyberpunk-057)
+and people on its far steps drawn and undrawn. The camera turning 12 degrees a frame during the steps (step_spin_deg 12,
+settle at the metered view): bush at 29, station at 4, 12, 26; turning through step_settle as well: bush at 17, station at
+2 and 24. So the station's drop-out follows which way the held view looks only loosely, the bush's switch (which can
+also come before clip frame 1) not at all; those settings stay off and are kept for probing.
+
 People with no real counterpart (QC round 12, cyberpunk-084/085, 2026-12-06, probes/npc_look_probe.py and
 probes/dress_probe.py at Badlands). The smoker 1.45 m from the rig centre is a crowd character
 (Character.SexworkerFemale, not a quest one) whose appearance is picked at random each time she spawns:
