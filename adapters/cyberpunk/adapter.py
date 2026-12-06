@@ -298,6 +298,8 @@ Settings (job settings "adapter"):
                     is first held ('-' removes the character; {} none). Default: Badlands' chrome dolls doll_09 and
                     doll_05 -> doll_07 (People with no real counterpart)
     redress_m       how far from the spot redress looks (60)
+    step_spin_deg   degrees a frame the camera turns round the vertical during a time step, so nothing stays behind the
+                    view the world runs at (0: none; Mid-clip changes)
     step_view       the name of a take's shot whose view time steps (and step_settle) are taken at instead of the metered
                     view, for probing (none)
     preroll_meter_steps  the last this many of the take loop's pre-roll steps (preroll_steps) are taken at the metered
@@ -1072,7 +1074,13 @@ class CyberpunkAdapter(Adapter):
                 # holograms ran that much ahead, so this step moves the clock that much less (QC cyberpunk-064)
                 crept = float(self.settings["clock_scale"]) * (time.time() - self._held_since) + self._clock_extra
                 share = max(0.25, (aim - crept) / aim)
-            r = self.sess.cmd("step", "%.9f %.9g 0.000002 %.6f" % (aim, float(self.settings["clock_scale"]), share), timeout=300)
+            spin = float(self.settings.get("step_spin_deg") or 0)
+            r = self.sess.cmd("step", "%.9f %.9g 0.000002 %.6f %.4f" % (aim, float(self.settings["clock_scale"]), share, spin),
+                              timeout=300)
+            if spin > 0 and self._pose_asked is not None:
+                # the camera turned round during the step: back to the view the step was asked at
+                p_, r_, f_, u_, v_ = self._pose_asked
+                self._pose(p_, r_, f_, u_, v_)
             self._held_since = time.time()
             # what the clock ran ahead and this step could not take off (share at least 0.25) waits for the next
             self._clock_extra = max(0.0, crept - aim * (1 - share)) if share < 1.0 or crept else 0.0

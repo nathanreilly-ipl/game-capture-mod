@@ -76,6 +76,7 @@ return function(ctx)
 	local real_dt = 0
 	local parked = nil             -- where the player stood before it was parked: { pos, yaw }
 	local anchor = nil             -- world transform of the camera component's parent: { p, r, f, u }
+	local last_pose, spin_to = nil, nil   -- the last pose command's numbers; spin_to(deg) turns the camera there (step's spin)
 	local hud_hidden = false
 	local CLOCK_IN, CLOCK_OUT = ctx.dir .. '/clock.txt', ctx.dir .. '/clock_status.txt'   -- our clock plug-in (rtclock)
 	local clock_held = false
@@ -394,8 +395,12 @@ return function(ctx)
 	-- dilation HOLD, the clock at hold_scale. advance (above) instead slows only the simulation,
 	-- with the clock released, so what runs on the clock moved 1.67 s per 1/30 s step.
 	local device_hooks = {}   -- devices_recheck, set below (devices)
+	-- step x floor tol share [spin_deg]: spin_deg > 0 turns the camera that many degrees a frame round the vertical
+	-- during the step (level, at the last pose's position), so no part of the scene stays behind the view the
+	-- world runs at (adapter setting step_spin_deg; QC round 12, cyberpunk-003/071); the adapter poses again after
 	function handlers.step(args, reply, fail)
 		local a = numbers(args)
+		local spin = a[5] or 0
 		local target, floor, tol = a[1] or (1 / 30), a[2] or 0.0002, a[3] or 0.000002
 		-- share of the step the held clock moves (4th argument, 1 by default): what the clock crept while
 		-- held since the last step is taken off this one, the simulation still moving the whole step with a
@@ -415,6 +420,9 @@ return function(ctx)
 		clock_held = true
 		local function tick()
 			frames = frames + 1
+			if spin > 0 and spin_to then
+				pcall(spin_to, frames * spin)
+			end
 			local now = sim_time()
 			local left = target - (now - s0)
 			if #trace < 400 then
@@ -666,6 +674,23 @@ return function(ctx)
 			to_parent({ a[10], a[11], a[12] }))
 		cam:SetLocalTransform(vec(lp[1], lp[2], lp[3]), Quaternion.new(i, j, k, r))
 		cam:SetFOV(a[13])
+		last_pose = a
+	end
+	-- the camera turned about the vertical through the last pose's position, level, heading `deg` from +x
+	-- (step's spin; the field of view is left as it is)
+	spin_to = function(deg)
+		if not (anchor and last_pose) then return end
+		local A, a = anchor, last_pose
+		local h = math.rad(deg)
+		local f = { math.cos(h), math.sin(h), 0 }
+		local u = { 0, 0, 1 }
+		local rt = { f[2] * u[3] - f[3] * u[2], f[3] * u[1] - f[1] * u[3], f[1] * u[2] - f[2] * u[1] }
+		local function to_parent(w)
+			return { dot(w, A.r), dot(w, A.f), dot(w, A.u) }
+		end
+		local lp = to_parent({ a[1] - A.p[1], a[2] - A.p[2], a[3] - A.p[3] })
+		local i, j, k, r = quat(to_parent(rt), to_parent(f), to_parent(u))
+		cam:SetLocalTransform(vec(lp[1], lp[2], lp[3]), Quaternion.new(i, j, k, r))
 	end
 
 	-- fov v: the vertical field of view the camera eases towards (degrees). It arrives after about
