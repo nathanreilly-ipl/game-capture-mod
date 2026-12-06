@@ -171,6 +171,24 @@ return function(ctx)
 		return ASYNC
 	end
 
+	-- spinwait n deg: n frames with the camera turning deg a frame round the vertical at the last pose's position
+	-- (level), then back at the last pose (adapter setting step_spin_deg, during step_settle; QC round 12)
+	function handlers.spinwait(args, reply)
+		local a = numbers(args)
+		local n, deg, k = math.max(1, math.floor(a[1] or 1)), a[2] or 12, 0
+		local function tick()
+			k = k + 1
+			if k >= n then
+				if last_pose then pcall(handlers.pose, table.concat(last_pose, ' ')) end
+				return ctx.after(1, function() reply() end)
+			end
+			pcall(spin_to, k * deg)
+			ctx.after(1, tick)
+		end
+		ctx.after(1, tick)
+		return ASYNC
+	end
+
 	function handlers.capture(args, reply, fail)
 		local stem = (args or ''):match('^(%S+)')
 		ctx.capture(stem, function(ack, err)

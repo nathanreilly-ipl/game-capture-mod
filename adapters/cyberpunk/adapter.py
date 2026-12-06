@@ -907,7 +907,14 @@ class CyberpunkAdapter(Adapter):
             sh = self._step_view()
             if sh is not None:
                 self._pose(sh["pos"], sh["right"], sh["fwd"], sh["up"], sh["vfov_deg"])
-            self.sess.cmd("wait", int(self.settings["step_settle"]), timeout=60 + int(self.settings["step_settle"]) / 5.0)
+            spin = float(self.settings.get("step_spin_deg") or 0)
+            if spin > 0:
+                # the camera turns round at the step view through the settle too: nothing of the scene stays behind
+                # the view for the hundreds of held frames after a step (Mid-clip changes)
+                self.sess.cmd("spinwait", "%d %.4f" % (int(self.settings["step_settle"]), spin),
+                              timeout=60 + int(self.settings["step_settle"]) / 5.0)
+            else:
+                self.sess.cmd("wait", int(self.settings["step_settle"]), timeout=60 + int(self.settings["step_settle"]) / 5.0)
             if sh is not None:
                 self._pose(*asked)
             self._jumped = True
