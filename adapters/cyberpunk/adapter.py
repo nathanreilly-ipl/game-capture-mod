@@ -245,6 +245,22 @@ change is done within a frame of any clock. Replays of round 13's clips with it 
 Not changed by it: people 41-42 m from camera 00 on Kabuki's far steps still drawn in some clip frames and not in
 others (cyberpunk-082; two gone 1 -> 2, one 5 -> 6, four others there from 7).
 
+Crowd (QC round 14, cyberpunk-037/082, 2026-12-06, probes/crowd_probe.py at the Cherry Blossom Market). People at the
+head of Cherry's stairs (z 20.7, 33-38 m out) and on Kabuki's far steps were drawn in some clip frames and not in
+others, now more than before because the dissolve no longer hides it. The crowd system recycles its people: in a held
+world, with the camera set to the take's three cameras every clip frame (as the take does), the same crowd entity
+jumped 6-60 m from one spot to another in one 1/30 s step, and new ones appeared at the stair top's spawn spot
+(-666.7, 954.7, 20.7), which round 14's listing shows as five different people in turn. With the camera held at one view
+nothing changed over 15 steps, so it is the crowd system's reaction to the views moving. Engine option Crowd SpawnLimit 0
+is refused (reads back 1); Crowd Enabled false while the world is held (setting hold_options, given back when it runs
+again) stops it. Per step over 8 steps (crowd_probe, step then the clip frame's cameras held 300 frames each):
+4 new + 13 jumps with the game's setting, 0 new + 3 jumps (all in the first step after the hold) with the crowd off.
+A replay of round 14's Cherry clip with it (probes/replay_take.py, 30 clip frames): tools/npc_tracks.py pops 20 -> 0
+(69 people listed in every clip frame; round 14 80-82, changing), camera 00 pops 6 -> 0 (tools/temporal_flicker.py),
+the stair top unchanged through the clip. People still walk (25 of 69 tracks over 0.5 m/s) and traffic drives: the
+crowd system off stops its spawning and recycling, not the people it has. Camera 16's roughness 0.56 -> 1.19 is cars
+and a walker passing close in this visit (its frame 1 against 30).
+
 HUD: the UI's "Empty" game context removes all of it (minimap, quest tracker, calls, hints).
 
 Saving is locked by the loader mod whenever a save is loaded, so nothing the adapter does (moving
@@ -390,6 +406,8 @@ Settings (job settings "adapter"):
                     dilations over 1). probes/clock_carry_probe.py, Cherry, 5 steps held 24 s each
                     (2026-12-05): the clock per step against the simulation 1.148 off, 0.935 on (1.000
                     expected; single readings scatter by 0.1), the simulation 33.3332-33.3337 ms either way
+    hold_options    engine options set while the world is held, {"Category Key": value}, given back to the game's
+                    values when it runs again ({"Crowd Enabled": False}: see Crowd)
     weather         the weather set and held at a location (24h_weather_sunny; "free" or "" leaves
                     the game's own, which may be a sandstorm)
 """
@@ -427,7 +445,10 @@ DEFAULTS = {"settle": 120, "first_settle": 240, "clock_settle": 240, "park_depth
             "redress": {"sexworker_wa_doll_09": "service__sexworker_wa_doll_07",
                         "sexworker_wa_doll_05": "service__sexworker_wa_doll_07"},
             "redress_m": 60.0, "step_camera": None, "shot_order": "fixed_first",
-            "dissolve_time": 0.001}
+            "dissolve_time": 0.001,
+            # engine options while the world is held: the crowd system off, so it does not recycle its people
+            # between clip frames (QC round 14, cyberpunk-037/082: see Crowd above)
+            "hold_options": {"Crowd Enabled": False}}
 
 
 def _rz(deg):
@@ -698,6 +719,8 @@ class CyberpunkAdapter(Adapter):
             out["exposure_lock"] = dict(self.exposure)
         if self.engine_options:
             out["engine_options"] = dict(self.engine_options)
+        if getattr(self, "hold_options", None):
+            out["hold_options"] = dict(self.hold_options)
         out["frames_per_shot"] = int(self.settings.get("accumulate") or 1)
         if self.clock_held and self.clock:
             out["realtime_clock"] = {"held_by": "capture_clock.asi", "scale": float(self.clock.get("scale", 0)),
@@ -795,6 +818,7 @@ class CyberpunkAdapter(Adapter):
                 self.sess.cmd("wait", 30)
             self.sess.cmd("freeze")
             self.sess.cmd("wait", 5)
+            self._hold_options(True)
             self._park()
             if float(self.settings.get("census_m") or 0) > 0:
                 # the obstacle queries see at most 128 entities, the nearest first: what they find from the parked
@@ -816,6 +840,7 @@ class CyberpunkAdapter(Adapter):
                 self.dlss5.unlock_white_point()
                 self.white_point = None
             self.sess.cmd("unpark")
+            self._hold_options(False)
             self.sess.cmd("unfreeze")
             if float(self.settings.get("devices_off_m") or 0) > 0:
                 self.sess.cmd("devices", "on")
@@ -823,6 +848,27 @@ class CyberpunkAdapter(Adapter):
             self._stood = None
             self.frozen = False
         self.subject_hidden = hidden
+
+    def _hold_options(self, held):
+        """Engine options set while the world is held (setting hold_options, "Category Key": value) and given back
+        to the game's own values when it runs again: Crowd Enabled false keeps the crowd system from recycling its
+        people between clip frames (Crowd)."""
+        if held:
+            self._hold_was = getattr(self, "_hold_was", None) or {}
+            self.hold_options = {}
+            for name, value in (self.settings.get("hold_options") or {}).items():
+                cat, key = name.split(" ", 1)
+                if name not in self._hold_was:
+                    self._hold_was[name] = self.sess.cmd("option", "get %s %s" % (cat, key)).get("option")
+                if isinstance(value, bool):
+                    value = "true" if value else "false"
+                self.hold_options[name] = self.sess.cmd("option", "set %s %s %s" % (cat, key, value)).get("option")
+        else:
+            for name, was in (getattr(self, "_hold_was", None) or {}).items():
+                if was is not None:
+                    cat, key = name.split(" ", 1)
+                    self.sess.cmd("option", "set %s %s %s" % (cat, key, was))
+            self._hold_was = {}
 
     def _park(self):
         self.sess.cmd("park", "%.3f" % float(self.settings.get("park_depth") or 12.0))
