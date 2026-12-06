@@ -328,6 +328,8 @@ Settings (job settings "adapter"):
                     is first held ('-' removes the character; {} none). Default: Badlands' chrome dolls doll_09 and
                     doll_05 -> doll_07 (People with no real counterpart)
     redress_m       how far from the spot redress looks (60)
+    dissolve_time   seconds an object's change of detail or look dissolves over (the engine's Rendering/DissolveTime,
+                    0.5 in the game; 0.001, its floor, by default; None leaves the game's). See Dissolves
     shot_order      "fixed_first": every clip frame's shots in one order for the whole take, the fixed clip cameras
                     first (by their angle round the rig centre), then the moving ones, then sweeps (prepare_take,
                     _order_shots); None: the take loop's order, each shot by its own angle, which changes where a
@@ -403,7 +405,8 @@ DEFAULTS = {"settle": 120, "first_settle": 240, "clock_settle": 240, "park_depth
             # (QC round 12, cyberpunk-085: see People with no real counterpart above)
             "redress": {"sexworker_wa_doll_09": "service__sexworker_wa_doll_07",
                         "sexworker_wa_doll_05": "service__sexworker_wa_doll_07"},
-            "redress_m": 60.0, "step_camera": None, "shot_order": "fixed_first"}
+            "redress_m": 60.0, "step_camera": None, "shot_order": "fixed_first",
+            "dissolve_time": 0.001}
 
 
 def _rz(deg):
@@ -530,6 +533,9 @@ class CyberpunkAdapter(Adapter):
                 opts.setdefault("Developer/FeatureToggles Bloom", False)
             if not self.settings.get("restir_gi", True):
                 opts.setdefault("Editor/ReSTIRGI Enable", False)
+            if self.settings.get("dissolve_time") is not None:
+                # LOD and appearance changes dissolve over this many seconds of the real-time clock (Dissolves)
+                opts.setdefault("Rendering DissolveTime", "%.6f" % float(self.settings["dissolve_time"]))
             for name, value in opts.items():
                 cat, key = name.split(" ", 1)
                 if isinstance(value, bool):
