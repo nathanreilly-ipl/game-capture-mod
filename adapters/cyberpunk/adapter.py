@@ -239,6 +239,9 @@ change is done within a frame of any clock. Replays of round 13's clips with it 
   jitter camera 00 0.061 -> 0.010, camera 16 0.025 -> 0.009; camera 00 first_step_ratio 2.22 -> 1.11 (cyberpunk-046).
 - Kabuki: the board (camera 00, 0.54,0.0,0.1,0.15) -24.4 into 28 -> largest step 0.38; camera 00 pops 5 -> 0, its
   brightness jitter 0.073 -> 0.028, camera 16 0.074 -> 0.039, the moving camera 0.093 -> 0.034.
+- Cherry Blossom Market: pops in the fixed cameras 2 -> 0; brightness jitter camera 00 0.099 -> 0.037, camera 16
+  0.075 -> 0.037; first_step_ratio 2.46/1.84 -> 0.99/0.97; tools/npc_tracks.py pops 1 -> 0 (86 people, all listed
+  from clip frame 1).
 Not changed by it: people 41-42 m from camera 00 on Kabuki's far steps still drawn in some clip frames and not in
 others (cyberpunk-082; two gone 1 -> 2, one 5 -> 6, four others there from 7).
 
