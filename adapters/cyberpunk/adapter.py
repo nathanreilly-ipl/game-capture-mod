@@ -224,6 +224,24 @@ clip frames 1-21 (probes/replay_take.py): the box's largest step 1.55 -> 0.13; c
 0.050, first_step_ratio 2.46 -> 1.13, exposure_drift 1.011 -> 1.001, roughness 0.71 -> 0.58 (tools/temporal_flicker.py);
 the moving camera's jitter 0.094 -> 0.053; camera 16 unchanged (0.075 -> 0.074).
 
+Dissolves (QC round 13, cyberpunk-003/046/071/087, 2026-12-06). When an object changes its level of detail or its look,
+the engine dissolves the old one into the new over Rendering/DissolveTime (0.5 s), and the dissolve runs on the
+real-time clock, which a take holds at 1/5,000 and moves by about 1/fps a step. So a change that starts in a held
+world stays half done for many clip frames: Kabuki's board over the scaffolding blotched in a hard black and white
+noise pattern (a dissolve mask) from one clip frame and coming back by 1.5-2.5 levels a clip frame (cyberpunk-057/087),
+Badlands' bush switching once per take, its gas station a black block for one clip frame. That is also why the
+switches came only with the held clock (Mid-clip changes, preroll_steps) and at no fixed step, view or wall time. The
+session sets the option to its floor (dissolve_time 0.001; the game reads back 0.001 for anything smaller), so a
+change is done within a frame of any clock. Replays of round 13's clips with it and shot_order (probes/replay_take.py,
+30 clip frames each; tools/temporal_flicker.py, tools/region_series.py):
+- Badlands: bush crop (camera 16, 0.175,0.4,0.138,0.156) +11.0 into 24 -> largest step 0.39; the gas station's
+  drop-out (camera 16 glitch, 39 blocks at 16) -> none; pops in the fixed cameras 11 -> 0, glitches 1 -> 0; brightness
+  jitter camera 00 0.061 -> 0.010, camera 16 0.025 -> 0.009; camera 00 first_step_ratio 2.22 -> 1.11 (cyberpunk-046).
+- Kabuki: the board (camera 00, 0.54,0.0,0.1,0.15) -24.4 into 28 -> largest step 0.38; camera 00 pops 5 -> 0, its
+  brightness jitter 0.073 -> 0.028, camera 16 0.074 -> 0.039, the moving camera 0.093 -> 0.034.
+Not changed by it: people 41-42 m from camera 00 on Kabuki's far steps still drawn in some clip frames and not in
+others (cyberpunk-082; two gone 1 -> 2, one 5 -> 6, four others there from 7).
+
 HUD: the UI's "Empty" game context removes all of it (minimap, quest tracker, calls, hints).
 
 Saving is locked by the loader mod whenever a save is loaded, so nothing the adapter does (moving
