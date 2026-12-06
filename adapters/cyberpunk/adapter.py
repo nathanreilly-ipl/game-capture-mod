@@ -210,6 +210,20 @@ doll_09>doll_07 and camera 16's picture shows ordinary skin (render metadata `re
 comes with every appearance (and goes when she is removed), so it is her effect, not the appearance and not the
 lit display by door 106 (screen dark under devices_off); it is not changed.
 
+Shot order (QC round 13, cyberpunk-088, 2026-12-06). neutral_frames and settle_far did not take away all of what the
+shot before leaves in a picture. Round 13's Cherry clip, camera 00 (whole frame, tools/region_series.py): two states,
+blue 39.9-40.0 / red 53.9 when shot right after camera 16 (which faces the other way; clip frames 1 and 12-19) and blue
+41.5-41.7 / red 53.4 when shot after the moving camera (2-11, 20-30); the dark orange box at its lower left stepped
+-1.51, +1.55, -1.53 levels into 2, 12 and 20 and under 0.13 elsewhere. The moving camera likewise (blue 39.9 after
+camera 16, 41.4 when shot first). The order changed because the take loop sorts a clip frame's shots by each shot's
+own angle round the rig centre and the moving camera crosses the +-180 degree wrap (at 12 and 20 at Cherry; 3, 8, 12,
+20, 24, 28 at Kabuki), and clip frame 1 has no moving camera. So the adapter puts every clip frame's shots in one
+order (shot_order "fixed_first", prepare_take): fixed cameras first, by angle, then the moving ones; every fixed
+camera has the same shot before it in every clip frame, clip frame 1 included. A replay of round 13's Cherry clip,
+clip frames 1-21 (probes/replay_take.py): the box's largest step 1.55 -> 0.13; camera 00 brightness jitter 0.099 ->
+0.050, first_step_ratio 2.46 -> 1.13, exposure_drift 1.011 -> 1.001, roughness 0.71 -> 0.58 (tools/temporal_flicker.py);
+the moving camera's jitter 0.094 -> 0.053; camera 16 unchanged (0.075 -> 0.074).
+
 HUD: the UI's "Empty" game context removes all of it (minimap, quest tracker, calls, hints).
 
 Saving is locked by the loader mod whenever a save is loaded, so nothing the adapter does (moving
@@ -314,6 +328,10 @@ Settings (job settings "adapter"):
                     is first held ('-' removes the character; {} none). Default: Badlands' chrome dolls doll_09 and
                     doll_05 -> doll_07 (People with no real counterpart)
     redress_m       how far from the spot redress looks (60)
+    shot_order      "fixed_first": every clip frame's shots in one order for the whole take, the fixed clip cameras
+                    first (by their angle round the rig centre), then the moving ones, then sweeps (prepare_take,
+                    _order_shots); None: the take loop's order, each shot by its own angle, which changes where a
+                    moving camera crosses the +-180 degree wrap. Default "fixed_first" (Shot order)
     step_spin_deg   degrees a frame the camera turns round the vertical during a time step, so nothing stays behind the
                     view the world runs at (0: none; Mid-clip changes)
     step_camera     a clip camera of the take (e.g. near_temporal_16) whose first pose time steps and step_settle are taken
@@ -385,7 +403,7 @@ DEFAULTS = {"settle": 120, "first_settle": 240, "clock_settle": 240, "park_depth
             # (QC round 12, cyberpunk-085: see People with no real counterpart above)
             "redress": {"sexworker_wa_doll_09": "service__sexworker_wa_doll_07",
                         "sexworker_wa_doll_05": "service__sexworker_wa_doll_07"},
-            "redress_m": 60.0, "step_camera": None}
+            "redress_m": 60.0, "step_camera": None, "shot_order": "fixed_first"}
 
 
 def _rz(deg):
@@ -548,6 +566,8 @@ class CyberpunkAdapter(Adapter):
         """Called by the take loop before the subject is hidden: the camera goes to the widest
         field of view of the take's shots while the world still runs."""
         widest = max(float(s["vfov_deg"]) for st in shots["steps"] for s in st["shots"])
+        if self.settings.get("shot_order") == "fixed_first" and len(shots["steps"]) > 1:
+            self._order_shots(shots)
         self._shots_by_name = {s["name"]: s for st in shots["steps"] for s in st["shots"]}
         cam = self.settings.get("step_camera")
         self._step_cam_shot = None
@@ -561,6 +581,36 @@ class CyberpunkAdapter(Adapter):
         every = [s for st in shots["steps"] for s in st["shots"] if all(k in s for k in ("pos", "right", "fwd", "up"))]
         n = max(1, int(self.settings.get("meter_views") or 7))
         self._meter_shots = [every[int(round(i * (len(every) - 1) / max(n - 1, 1)))] for i in range(min(n, len(every)))]
+
+    @staticmethod
+    def _order_shots(shots):
+        """Every clip frame's shots in one order for the whole take (shot_order "fixed_first"): the fixed clip
+        cameras first, in the order of their angle round the rig centre, then the moving ones (by the angle of
+        their first pose), then the sweeps as the take loop ordered them. The take loop sorts a clip frame's shots
+        by each shot's own angle, so a moving camera crossing the +-180 degree wrap changes the order, and a shot's
+        picture depends on the view shot before it (Settle; QC round 13, cyberpunk-088). With this every fixed
+        camera has the same predecessor in every clip frame, clip frame 1 included. Changes shots in place."""
+        centre = shots.get("placement", {}).get("rig_center_world") or [0.0, 0.0, 0.0]
+        first, moving = {}, set()
+        for st in shots["steps"]:
+            for s in st["shots"]:
+                if s.get("kind") in FROZEN_KINDS or not s.get("uses"):
+                    continue
+                cam = s["uses"][0]["camera"]
+                if cam not in first:
+                    first[cam] = s
+                elif (np.linalg.norm(np.asarray(s["pos"], float) - np.asarray(first[cam]["pos"], float)) > 1e-3
+                      or np.linalg.norm(np.asarray(s["fwd"], float) - np.asarray(first[cam]["fwd"], float)) > 1e-4):
+                    moving.add(cam)
+
+        def key(cam):
+            p = first[cam]["pos"]
+            return (1 if cam in moving else 0, math.atan2(p[1] - centre[1], p[0] - centre[0]), cam)
+
+        for st in shots["steps"]:
+            idx = {id(s): i for i, s in enumerate(st["shots"])}
+            st["shots"].sort(key=lambda s: (1, (), idx[id(s)]) if s.get("kind") in FROZEN_KINDS or not s.get("uses")
+                             else (0, key(s["uses"][0]["camera"]), 0))
 
     def _set_render_fov(self):
         """The one field of view everything is rendered at; it only arrives while the world runs."""
