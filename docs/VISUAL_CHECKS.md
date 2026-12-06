@@ -374,6 +374,15 @@ frames where the capture log's shot order changes. Cyberpunk's fix (QC round 9, 
 clip shot gets the same history (`step_settle` 600 frames at the step view, `neutral_frames` 30
 looking up from the shot's position, `settle_far` 420 at the shot); in a Cherry Blossom replay the
 steps at 12 and 20 were gone and camera 00's first-step ratio fell from 2.49 to 1.03.
+That settle did not remove the trace in every take: in QC round 13 Cherry's camera 00 still had blue
+39.9 over the whole frame when shot right after camera 16 (clip frames 1 and 12-19) and 41.6 when shot
+after the moving camera (a box at its lower left stepped -1.51/+1.55/-1.53 into 2, 12 and 20;
+cyberpunk-088), and Badlands' camera 00 a first-step ratio of 2.22 (cyberpunk-046). Since 2026-12-06
+Cyberpunk shoots every clip frame's shots in one order for the whole take, fixed cameras by angle and
+then moving ones (adapter setting `shot_order` fixed_first, applied in `prepare_take`), so each fixed
+camera has the same shot before it in every clip frame: in 30-clip-frame replays the box's largest step
+fell to 0.13, Cherry's first-step ratio 2.46 -> 0.99 and Badlands' 2.22 -> 1.11 (`region_series.py`,
+`temporal_flicker.py`). The take loop's order is unchanged for the other games.
 
 **D5. Aliasing.** Edges and far detail crawl. Check what anti-aliasing the game really runs on the
 machine: on Linux GTA V Enhanced runs DLSS (DLAA, nvngx_dlss loaded, sharpening 0.8) and its far
@@ -473,7 +482,8 @@ block (a far proxy) in camera 16 for one clip frame, at 8 in round 10 and at 4 a
 the next clip frame; cause not found (not the neutral look-up, not devices off). `temporal_flicker.py`'s
 `glitches` find it. Shot again in the same held instant 420 frames later it is the same (Cyberpunk's probe
 setting `glitch_recheck`), so it is not an unsettled frame and waiting does not repair it. A Kabuki vending
-machine drawn as another model for one clip frame (7-9 blocks) is the same kind.
+machine drawn as another model for one clip frame (7-9 blocks) is the same kind. Cause found in QC
+round 13 (2026-12-06): a change of detail dissolving over the real-time clock, which the take holds (E13).
 
 **E6. Things missing from part of a take.** Grass or props not generated, or streamed in late.
 Check: watch the sweep's start against its end; `sweep_flicker.py` worst poses.
@@ -564,6 +574,21 @@ head; QC round 12, cyberpunk-085, Badlands' red smoker): re-dressed to an ordina
 own record (`doll_07`) when the world is first held (adapter setting `redress`, session command
 `redress`, render metadata `redressed`, since 2026-12-06); `adapters/cyberpunk/probes/dress_probe.py`
 shows a character in each appearance at one held instant.
+
+**E13. Dissolves stalled by a held clock.** An engine that crossfades a change of level of detail or
+look over real time leaves it half done in a held world, and it finishes at an unpredictable step:
+hard noise-pattern blotches (a dissolve mask) on a surface that recover a little each step, a far
+object drawn as a black proxy for one clip frame, a bush changing its look once per take at a random
+step.
+Check: `region_series.py` on the region (a large step, then a slow recovery) and `temporal_flicker.py`
+glitches and pops.
+Games: Cyberpunk 2077 dissolves such changes over `Rendering/DissolveTime` (0.5 s) of the real-time
+clock, which a take holds at 1/5,000 (A3). Sessions set it to its floor since 2026-12-06 (adapter
+setting `dissolve_time` 0.001, read back 0.001; QC round 13). In 30-clip-frame replays of round 13's
+clips: Badlands' bush (cyberpunk-003, once per take since round 3) largest step +11.0 -> 0.39 and the
+fixed cameras' pops 11 -> 0; the gas station's black block (cyberpunk-071, 1-3 a take) none; Kabuki's
+board over the scaffolding, a cow-pattern blotch (cyberpunk-087, also round 10's cyberpunk-057),
+largest step -24.4 -> 0.38.
 
 ### F. Things on screen and the frame itself
 

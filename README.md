@@ -1146,8 +1146,9 @@ PC's bundle>` (50 steps, then nothing to do), the saves copied in, one start and
   first listed at clip frame 2 instead of 10). What the game draws in a held world depends on where the
   parked player has been: a census in one held instant changed 585 blocks of 16 px of Cherry's camera 00,
   towards what is drawn with the player standing at the rig, while running the real-time clock 90-300
-  frames changed 2-24 (`probes/proxy_probe.py`, 2026-12-05, QC round 11; the once-per-take switches of
-  cyberpunk-003/057/078 are such changes of what is drawn; `census_each_step`, off, repeats the census
+  frames changed 2-24 (`probes/proxy_probe.py`, 2026-12-05, QC round 11; cyberpunk-078 is such a change
+  of what is drawn, while the switches of cyberpunk-003/057 were dissolves stalled by the held clock,
+  below; `census_each_step`, off, repeats the census
   after every step). Devices switched off are checked after every step and
   switched off again (`devices_reoff` in steps.jsonl).
 - **Before and after.** `probes/replay_take.py` takes a take again from its own `shots.json` with
@@ -1176,14 +1177,20 @@ PC's bundle>` (50 steps, then nothing to do), the saves copied in, one start and
   settings `glitch_recheck`, `glitch_region`, `glitch_clock_frames` (off by default) shoot a fixed
   clip camera again in the same instant when it jumps from its last clip frame: Badlands' one-clip-frame
   gas station drop-out (cyberpunk-071, VISUAL_CHECKS E5) was the same 420 frames later.
-  Open (QC round 12, 2026-12-06): listed people 33-42 m out are sometimes not drawn for a few clip
-  frames (cyberpunk-081/082), far buildings become their proxy for one clip frame (071), and Badlands'
-  bush changes shading once per take (003/046). Six replays changing the view the world runs and
-  settles at (streaming culling off: Fallback, VisibilityQuery; the pre-roll at the metered view;
-  steps at camera 16's view, `step_camera`; the camera turning through the settle, `step_spin_deg`)
-  removed none of them; facing the station helped it at Badlands and broke Kabuki's camera 00. Those
-  settings stay off. Crowd characters with no real-world look are re-dressed when the world is first
-  held (setting `redress`, VISUAL_CHECKS E12).
+  Changes of detail and look are instant in a session (`dissolve_time` 0.001, the engine's
+  `Rendering/DissolveTime` at its floor, since 2026-12-06): the engine dissolves them over 0.5 s of the
+  real-time clock, which a take holds, and a held change hung half done for clip frames (Badlands'
+  bush, the gas station's black block, Kabuki's blotched board; QC round 13, VISUAL_CHECKS E13: in
+  30-clip-frame replays the bush's largest step +11.0 -> 0.39, the board's -24.4 -> 0.38, station
+  drop-outs 1-3 a take -> 0). A clip frame's cameras are shot in one order for the whole take, fixed
+  cameras first (`shot_order` fixed_first): a picture keeps a trace of the view shot before it (Cherry's
+  camera 00 tint steps at 2/12/20 -1.5 -> 0.13, first-step ratio 2.46 -> 0.99; VISUAL_CHECKS D4). The
+  step-view settings of round 12 (`step_camera`, `step_spin_deg`, `preroll_meter_steps`, `step_view`)
+  changed none of these and stay off. Open (QC round 13, 2026-12-06): people about 41 m out on
+  Kabuki's far steps are drawn in some clip frames and not in others (cyberpunk-082; Crowd
+  `UseFrustum` false and long last-seen times did not help), and the obstacle list gains a person near
+  its 40 m reach after clip frame 1 (037, listing only). Crowd characters with no real-world look are
+  re-dressed when the world is first held (setting `redress`, VISUAL_CHECKS E12).
 - **DLSS 5** (`install cyberpunk --optiscaler`, off by default; `--dlss-nr <nvngx_dlssnr.dll>`):
   OptiScaler's DLSS 5 fork as `OptiScaler.asi` in `bin\x64\plugins`, running on the output of the
   game's own DLSS (DLAA with Ray Reconstruction, which stays on: the picture stays denoised).

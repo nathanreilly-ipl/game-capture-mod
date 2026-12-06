@@ -92,7 +92,7 @@ Market, 1.33-1.59 Badlands; pixels over 12: 0.2-0.5%, 0.7-1.0%, 2.2-2.9%):
   62.1 to 58.6 for 0.25 to 4; `Developer/FeatureToggles/EyeAdaptation` false drops it to 4.3 (a fixed
   default exposure), so neither helps. That day the floor (63-69) was below auto-exposure (69-77):
   the failing case depends on the light and was not reproduced. Left: `Rendering/ACES/*`.
-- [ ] **One step that changes every camera at once, mid-clip** (QC rounds 2-3, cyberpunk-003/013/
+- [x] **One step that changes every camera at once, mid-clip** (QC rounds 2-3, cyberpunk-003/013/
   016): Kabuki between clip frames 14 and 15 (a banner gets its texture, a puddle's reflection and far
   windows change), Badlands between 25 and 26 (grass and bush shadows regenerated). Not a game minute
   passing (`probes/tod_step_probe.py`), not detail first asked for mid-take (12 pre-roll steps showing
@@ -110,9 +110,12 @@ Market, 1.33-1.59 Badlands; pixels over 12: 0.2-0.5%, 0.7-1.0%, 2.2-2.9%):
   frames and the fixed cameras have no pop; held in the C++ runtime as well (msvcp140, ucrtbase in
   capture_clock.ini) it came at clip frame 3. Not holding it costs where screens are: Cherry Blossom's
   camera 00 brightness jitter 0.264 held, 0.439 free (whole-frame steps up to 2.6 levels), and 0.565
-  with only Bink held between steps (`clock_mask` 0000ff00; the exe's clock free). Open: the held
-  clock stays the default; what in the engine resets after minutes of a held clock is not found.
-  Every shot's log line carries `wall_time` (UTC).
+  with only Bink held between steps (`clock_mask` 0000ff00; the exe's clock free). The held
+  clock stays the default. Every shot's log line carries `wall_time` (UTC). Found in QC round 13
+  (2026-12-06): the engine dissolves a change of detail or look over `Rendering/DissolveTime` (0.5 s)
+  of the real-time clock, so with the clock held a change hung half done and finished at a random
+  step. Sessions set it to its floor (`dissolve_time` 0.001); 30-clip-frame replays of Badlands,
+  Kabuki and Cherry had no such step (README, VISUAL_CHECKS E13).
 - [ ] **GTA V: loose props held in mid-air, and our walkers in a row** (QC round 3, gtave-023/024/
   025): a paper cup in the air in Vinewood's sweep (a prop in flight when the world was held stays
   there); listing loose props with their height above the ground needs the object pool in the
