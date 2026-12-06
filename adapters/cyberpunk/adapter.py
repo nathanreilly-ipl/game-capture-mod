@@ -298,6 +298,8 @@ Settings (job settings "adapter"):
                     is first held ('-' removes the character; {} none). Default: Badlands' chrome dolls doll_09 and
                     doll_05 -> doll_07 (People with no real counterpart)
     redress_m       how far from the spot redress looks (60)
+    step_view       the name of a take's shot whose view time steps (and step_settle) are taken at instead of the metered
+                    view, for probing (none)
     preroll_meter_steps  the last this many of the take loop's pre-roll steps (preroll_steps) are taken at the metered
                     view, as every clip step is (0: the pre-roll's own views throughout; Mid-clip changes)
     census_each_step  the census (census_m) again after every time step, the world held (False; What is drawn)
@@ -526,6 +528,7 @@ class CyberpunkAdapter(Adapter):
         """Called by the take loop before the subject is hidden: the camera goes to the widest
         field of view of the take's shots while the world still runs."""
         widest = max(float(s["vfov_deg"]) for st in shots["steps"] for s in st["shots"])
+        self._shots_by_name = {s["name"]: s for st in shots["steps"] for s in st["shots"]}
         self.settings["render_vfov"] = widest
         self._set_render_fov()
         every = [s for st in shots["steps"] for s in st["shots"] if all(k in s for k in ("pos", "right", "fwd", "up"))]
@@ -890,7 +893,7 @@ class CyberpunkAdapter(Adapter):
             # the light after a time step settles at the view the step was taken at before any shot, so the
             # first shot of a clip frame starts from the same settled light as the others (Settle)
             asked = self._pose_asked
-            sh = getattr(self, "_meter_view", None)
+            sh = self._step_view()
             if sh is not None:
                 self._pose(sh["pos"], sh["right"], sh["fwd"], sh["up"], sh["vfov_deg"])
             self.sess.cmd("wait", int(self.settings["step_settle"]), timeout=60 + int(self.settings["step_settle"]) / 5.0)
@@ -1033,6 +1036,13 @@ class CyberpunkAdapter(Adapter):
             os.remove(p)
         Image.fromarray(np.clip(acc / (len(more) + 1) + 0.5, 0, 255).astype(np.uint8)).save(first, format="BMP")
 
+    def _step_view(self):
+        """The view time steps are taken at: the metered view, or the shot named by the setting step_view (probing)."""
+        name = self.settings.get("step_view")
+        if name and name in (getattr(self, "_shots_by_name", None) or {}):
+            return self._shots_by_name[name]
+        return getattr(self, "_meter_view", None)
+
     def advance(self, seconds):
         """Exactly `seconds` of world time: the world runs at a reduced time dilation, in stages
         ten times slower each as the target comes near, and is held again. The parked player fell
@@ -1047,7 +1057,7 @@ class CyberpunkAdapter(Adapter):
             # towards whichever shot came last (QC round 6, cyberpunk-014: whole-frame steps of 1-2% at
             # single clip frames at Cherry). So a step between shots shows the view the exposure was
             # metered on. The pre-roll's own views (set without a shot after them) are left as they are.
-            sh = self._meter_view
+            sh = self._step_view()
             self._pose(sh["pos"], sh["right"], sh["fwd"], sh["up"], sh["vfov_deg"])
         # What an earlier step ran over (a slow frame at its end: 0.2 ms at Cherry, QC round 9, cyberpunk-062) is
         # taken off this one, so clip frame n stays at n/fps of world time (The Witcher 3 does the same)
