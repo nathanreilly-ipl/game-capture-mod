@@ -1,5 +1,5 @@
-"""The QC tools on made-up data (no game): tools/npc_tracks.py and tools/temporal_flicker.py flag what they
-should and nothing else.
+"""The QC tools on made-up data (no game): tools/npc_tracks.py, tools/temporal_flicker.py and
+tools/camera_brightness.py flag what they should and nothing else.
 
     uv run --project . python tests/test_qc_tools.py
 """
@@ -10,6 +10,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "tools"))
+import camera_brightness  # noqa: E402
 import npc_tracks  # noqa: E402
 import temporal_flicker  # noqa: E402
 
@@ -121,6 +122,35 @@ def flicker():
           "levels); a fixed camera's 3-level step is flagged at its clip frame" % max(abs(v) for v in pan["brightness_steps"]))
 
 
+def brightness():
+    """camera_brightness: 20 fixed cameras over 12 clip frames at 100 levels; cameras 0-7 dip 4% at clip frames 6-7
+    (an eye re-adapting in some cameras only: the median over cameras stays at 1.0), camera 9 blips +3 levels at 10;
+    a moving camera that changes brightness with its view is left out."""
+    tmp = tempfile.mkdtemp()
+    rows = []
+    for f in range(1, 13):
+        for c in range(20):
+            v = 100.0 * (0.96 if c < 8 and f in (6, 7) else 1.0) + (3.0 if c == 9 and f == 10 else 0.0)
+            rows.append({"name": "t%03d_near_temporal_%02d_000" % (f, c), "frame": f, "accepted": True,
+                         "file": "raw/x.bmp", "picture": {"luminance": v},
+                         "rendered_pos": "%d 0 2" % c, "rendered_rot": "-10 0 %d" % (10 * c)})
+        rows.append({"name": "t%03d_near_moving_000" % f, "frame": f, "accepted": True, "file": "raw/x.bmp",
+                     "picture": {"luminance": 80.0 + 5 * f}, "rendered_pos": "%.2f 0 2" % (0.1 * f),
+                     "rendered_rot": "-10 0 0"})
+    with open(os.path.join(tmp, "capture_log.jsonl"), "w") as fh:
+        fh.write("".join(json.dumps(r) + "\n" for r in rows))
+    r = camera_brightness.measure(tmp)
+    assert r["cameras"] == 20, r["cameras"]                                  # the moving camera left out
+    assert abs(r["off_share"] - 17 / 240) < 1e-4, r["off_share"]             # 16 dipped shots and the blip (3%)
+    assert {x["frame"] for x in r["frames_most_off"][:2]} == {6, 7}, r["frames_most_off"]
+    assert abs(r["worst"]["ratio"] + 0.04) < 1e-6, r["worst"]
+    assert r["by_frame"][6] == 1.0, r["by_frame"]                           # the median over cameras hides it
+    assert [(b["frame"], b["camera"]) for b in r["blips"]] == [(10, "near_temporal_09")], r["blips"]
+    print("3 ok: camera_brightness: 8 of 20 fixed cameras 4%% darker at two clip frames found (off_share %.3f) where "
+          "the median over cameras reads 1.0; a 3-level one-shot blip found; a moving camera left out" % r["off_share"])
+
+
 if __name__ == "__main__":
     main()
     flicker()
+    brightness()

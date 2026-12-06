@@ -891,7 +891,11 @@ a 32-camera moving sample at Vinewood (960 shots, 30 steps) passed QC. What diff
   adapter holds the eye from the hold to its end (setting `eye_lock`, `adapters/gtav/eyelock.py`:
   the three adaptation step settings 0 in the visual settings and in their two live copies). A
   10-clip-frame take of Vespucci's 126 fixed cameras on instance 50: 0.941 of clip frame 1 from
-  clip frame 4 on without it, 1.0000-1.0001 (every camera within 0.15%) with it.
+  clip frame 4 on without it, 1.0000-1.0001 (every camera within 0.15%) with it. In the pool, measured
+  per camera against its own median (`tools/camera_brightness.py`): without the lock 1.3-24.6% of the
+  fixed cameras' shots were more than 2% off (worst 6.4-16.7%; arcade walk, Vespucci Beach park,
+  Vinewood); the first take with it, Vespucci sidewalk corner (2026-12-06, 120 clip frames, 20,980
+  shots in 574 minutes, three long sweeps), 0.0% (worst 1.9%), no one-shot blips.
 - **Speed.** About 158 frames/s at 2560x1440 with ray tracing at the Alamo Sea, 94 in Vinewood with
   DLSS 5; 0.30 s per shot, 0.53 s with a moving crowd.
 - **Freeze**: the same minimum step, found the same way (a different address). Find it before
