@@ -537,6 +537,57 @@ return function(ctx)
 		nxt()
 		return ASYNC
 	end
+	-- redress radius pattern=appearance [pattern=appearance ...]: every non-quest character within radius of the
+	-- parked spot (those the queries find now and those remembered, e.g. by the census) whose appearance name
+	-- contains a pattern gets the appearance after '=' ('-' takes it out of the scene as remove does). For
+	-- appearances with no real counterpart (QC round 12, cyberpunk-085: a crowd 'doll' at Badlands with a
+	-- full-body red chrome skin). Answers redressed=<n>, removed=<n>, redress_list=<old>><new>,... after 30
+	-- frames (an appearance change shows in a held world within them, 2026-12-06).
+	function handlers.redress(args, reply)
+		local parts = {}
+		for w in (args or ''):gmatch('%S+') do parts[#parts + 1] = w end
+		local r = tonumber(parts[1]) or 40
+		local rules = {}
+		for i = 2, #parts do
+			local pat, app = parts[i]:match('^([^=]+)=(.+)$')
+			if pat then rules[#rules + 1] = { pat, app } end
+		end
+		pcall(remember_around, r + (parked and (parked.depth or 12) or 0))
+		local c = parked or player:GetWorldPosition()
+		local n, gone, list = 0, 0, {}
+		for key, e in pairs(known) do
+			if still_there(e) and select(2, pcall(function() return e:IsNPC() end)) == true
+				and select(2, pcall(function() return e:IsQuest() end)) ~= true then
+				local p = e:GetWorldPosition()
+				if (p.x - c.x) ^ 2 + (p.y - c.y) ^ 2 <= r * r then
+					local ok, app = pcall(function() return NameToString(e:GetCurrentAppearanceName()) end)
+					if ok and app then
+						for _, rule in ipairs(rules) do
+							if app:find(rule[1], 1, true) then
+								if rule[2] == '-' then
+									known[key] = nil
+									pcall(function()
+										Game.GetTeleportationFacility():Teleport(e, vec(p.x, p.y, p.z - 300.0), EulerAngles.new(0, 0, e:GetWorldYaw()))
+									end)
+									pcall(function() e:Dispose() end)
+									gone = gone + 1
+								else
+									pcall(function() e:ScheduleAppearanceChange(rule[2]) end)
+									n = n + 1
+								end
+								list[#list + 1] = app .. '>' .. rule[2]
+								break
+							end
+						end
+					end
+				end
+			end
+		end
+		ctx.after(30, function()
+			reply({ 'redressed=' .. n, 'removed=' .. gone, 'redress_list=' .. table.concat(list, ',') })
+		end)
+		return ASYNC
+	end
 	local function unpark()
 		if parked then
 			teleport(parked.x, parked.y, parked.z, parked.yaw)

@@ -180,6 +180,20 @@ blocks (screens, steam). A character's mesh components are not the switch: full 
 about 33-35 m of the parked player and the proxy beyond (people the census passed near keep full meshes out to 46 m),
 but switching 23 people's full meshes on changed nothing drawn (0 blocks).
 
+People with no real counterpart (QC round 12, cyberpunk-084/085, 2026-12-06, probes/npc_look_probe.py and
+probes/dress_probe.py at Badlands). The smoker 1.45 m from the rig centre is a crowd character
+(Character.SexworkerFemale, not a quest one) whose appearance is picked at random each time she spawns:
+service__sexworker_wa_doll_03, _05, _07, _08 in four visits. Each of doll_01..doll_09 put on her in one held instant
+at camera 16's first pose: doll_09 is the one round 12 had, a full-body glossy red chrome skin, face and hands
+included (what the reviewer read as a flat red-orange mislit body: it is the material), doll_05 has a chrome
+head; the others are ordinary skin and clothes. So when the world is first held (hide_subject, after the census)
+every non-quest character within redress_m of the spot whose appearance name contains a key of `redress` gets
+that key's appearance (session command redress; '-' takes the character out instead): doll_09 and doll_05 become
+doll_07, same person, same pose, same smoking. A test with her dressed as doll_09 beforehand: redressed
+doll_09>doll_07 and camera 16's picture shows ordinary skin (render metadata `redressed`). Her magenta smoke puff
+comes with every appearance (and goes when she is removed), so it is her effect, not the appearance and not the
+lit display by door 106 (screen dark under devices_off); it is not changed.
+
 HUD: the UI's "Empty" game context removes all of it (minimap, quest tracker, calls, hints).
 
 Saving is locked by the loader mod whenever a save is loaded, so nothing the adapter does (moving
@@ -280,6 +294,10 @@ Settings (job settings "adapter"):
                     Cherry clip, clip frames 1-4 (probes/replay_take.py): people listed at clip frames 1/2 and those
                     first listed at 2 (tools/npc_tracks.py pops): round 10 63/73, 10 pops; four sides 75/79, 4 pops;
                     eight sides 86/88, 2 pops (33 and 35 m out, near the 40 m reach)
+    redress         {appearance name part: appearance} for characters with no real counterpart, applied when the world
+                    is first held ('-' removes the character; {} none). Default: Badlands' chrome dolls doll_09 and
+                    doll_05 -> doll_07 (People with no real counterpart)
+    redress_m       how far from the spot redress looks (60)
     census_each_step  the census (census_m) again after every time step, the world held (False; What is drawn)
     glitch_recheck  frames before a fixed clip camera is shot again in the same instant when its shot differs from its
                     last clip frame in 12 or more 6x6 blocks (of 480x270) by over 24 levels; the shot closer to the
@@ -338,7 +356,12 @@ DEFAULTS = {"settle": 120, "first_settle": 240, "clock_settle": 240, "park_depth
             "bloom": False, "restir_gi": False, "settle_far": 420, "far_m": 0.5, "far_deg": 15.0,
             "step_settle": 600, "neutral_frames": 30, "clock_carry": True,
             "census_m": 25.0, "census_each_step": False, "glitch_recheck": 0,
-            "glitch_clock_frames": 0}
+            "glitch_clock_frames": 0,
+            # appearances with no real counterpart and what they are changed to when the world is first held
+            # (QC round 12, cyberpunk-085: see People with no real counterpart above)
+            "redress": {"sexworker_wa_doll_09": "service__sexworker_wa_doll_07",
+                        "sexworker_wa_doll_05": "service__sexworker_wa_doll_07"},
+            "redress_m": 60.0}
 
 
 def _rz(deg):
@@ -558,6 +581,8 @@ class CyberpunkAdapter(Adapter):
                "park_depth_m": float(self.settings.get("park_depth") or 0)}
         if getattr(self, "census", None) is not None:
             out["census_known"] = self.census
+        if getattr(self, "redressed", None) is not None:
+            out["redressed"] = self.redressed
         if self.devices:
             out["devices_switched_off"] = int(self.devices.get("devices_off", 0))
         if self.exposure:
@@ -668,6 +693,12 @@ class CyberpunkAdapter(Adapter):
                 r = self.sess.cmd("census", "%.1f" % float(self.settings["census_m"]), timeout=60)
                 self.census = int(r.get("census_known", -1))
                 self._park()
+            rules = self.settings.get("redress") or {}
+            if rules:
+                # characters whose appearance has no real counterpart get another one of their own (QC cyberpunk-085)
+                r = self.sess.cmd("redress", "%.1f %s" % (float(self.settings.get("redress_m") or 60.0),
+                                  " ".join("%s=%s" % (k, v) for k, v in sorted(rules.items()))), timeout=60)
+                self.redressed = r.get("redress_list", "")
             self.frozen = True
         else:
             self._hold_clock(False)
