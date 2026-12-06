@@ -11,7 +11,11 @@ time steps of 1/30 s with an obstacle list each, end_frozen, the session ended. 
            at its end: if the faults are the collector's, none here;
   nocrowd  crowd 0: no walkers placed by the session;
   nokeep   keep_radius 0: nobody around made the session's own at the hold;
-  nofreeze no crowd, no keep, no hold: go_to and 600 frames, the session ended.
+  nofreeze no crowd, no keep, no hold: go_to and 600 frames, the session ended;
+  jitoff   as base, LuaJIT's compiler off by eval as the session opens (jit.off, jit.flush): if a compiled
+           trace corrupts the heap, none here (adaptation_probe.py, 2026-12-06: 0 of 2 faulted, 2 of 4 without).
+--fresh closes the game after every trial, so each trial is a game's first session (the pool restarts the
+game before every take since 2026-12-05).
 A gcstop trial's garbage is collected after it: a fault right at the next trial's open belongs to it.
 Per trial: faulted or not (a command without an answer, the loader's heartbeat stopped), at which phase
 and how long after the session opened, and the Lua state's memory (collectgarbage 'count', KB) at each
@@ -29,6 +33,11 @@ left corrupt); after a nokeep session the next one ran through (1 of 1). A gcsto
 holding 2.4 MB of garbage (309 KB at its start, 25 KB/s), and the collector's restart at its end faulted
 within 30 s. Not measured: which part of a take start with keep corrupts the heap (redlua_heap_probe.py:
 each part alone does not).
+Instance 50, 2026-12-06, Vespucci Beach park, --fresh (every trial a game's first session), 10 trials: base 2 of 5
+faulted (at keep, 83 s after the open; at an obstacle list during the steps, 118 s) and one more ran through with
+the Lua state's memory count reading 1.8e16 KB from the hold on (the allocator's records already broken);
+jitoff 0 of 4 (and one game that did not reach story mode, not a fault). With adaptation_probe.py's runs the same
+day: compiler on 5 of 9 sessions bad, off 0 of 6. The GTA V session job turns the compiler off since then.
 """
 import argparse
 import json
@@ -52,6 +61,7 @@ def main(argv=None):
     ap.add_argument("--variants", default="base,gcstop,nocrowd")
     ap.add_argument("--steps", type=int, default=20)
     ap.add_argument("--clock", default="12:00")
+    ap.add_argument("--fresh", action="store_true", help="close the game after every trial")
     a = ap.parse_args(argv)
     out = os.path.join(capture_paths.OUT, "probes", "gtave_redlua", time.strftime("%Y%m%d_%H%M%S"))
     os.makedirs(out)
@@ -92,6 +102,8 @@ def main(argv=None):
             t_open = time.time()
             if variant == "gcstop":
                 lua("collectgarbage('stop') return 1")
+            if variant == "jitoff":
+                row["jit"] = lua("if jit then jit.off() jit.flush() return tostring(jit.status()) end return 'no jit'")
             mem("open")
             phase = "go_to"
             ad.go_to(loc["position"], loc["facing_deg"])
@@ -130,6 +142,12 @@ def main(argv=None):
             row.update({"faulted": True, "phase": phase, "error": str(e)[:300],
                         "after_open_s": round(time.time() - t_open, 1) if t_open else None,
                         "heartbeat_age_s": round(redlua.heartbeat_age(ad.exchange), 1)})
+            try:
+                ad.sess = None
+                launch.close_game(print, launch.ENHANCED)
+            except Exception as e2:             # noqa: BLE001
+                row["close_error"] = str(e2)[:200]
+        if a.fresh and not row.get("faulted"):
             try:
                 ad.sess = None
                 launch.close_game(print, launch.ENHANCED)

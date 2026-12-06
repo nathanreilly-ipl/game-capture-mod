@@ -644,7 +644,12 @@ step above, and a 32-camera moving sample at Vinewood passed QC; no full take ye
   keep). A session's timeout names its command since then ("no answer to command 19 (keep)").
   Keep is not needed for it: on instance 50 the same day a game's first session with no crowd and no keep
   (`probes/adaptation_probe.py` at Vespucci Beach park) faulted at lua51.dll+0x5DDE 90 s after RedLua's
-  main(), at command 60 (a wait among camera poses after the hold).
+  main(), at command 60 (a wait among camera poses after the hold). LuaJIT's compiler is the likeliest
+  cause: in fresh games on instance 50 (2026-12-06, `probes/redlua_fault_probe.py --fresh`, variant jitoff,
+  and `probes/adaptation_probe.py --jit-off`) 5 of 9 sessions with it on faulted or left the heap corrupt
+  (collectgarbage 'count' 1.8e16 KB once the world was held), 0 of 6 with it off. The GTA V session job
+  turns it off (jit.off, jit.flush) since then; to confirm over the pool's takes. RDR2's session job keeps
+  it on (no such faults in its takes).
 - **Enhanced: the game's protection crashes it now and then.** Four times in about 18 sessions;
   all four of Rockstar's crash dumps (`%LOCALAPPDATA%\Rockstar Games\GTAV Enhanced\CrashLogs`)
   fault at `GTA5_Enhanced.exe+0x13f8980`, `mov qword ptr [0], 0x621`: a crash on purpose, in code

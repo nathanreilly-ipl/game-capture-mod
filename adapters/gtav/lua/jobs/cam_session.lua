@@ -28,6 +28,16 @@ return function(ctx)
 		ctx.try('MISC', 'SET_THIS_SCRIPT_CAN_BE_PAUSED', false)
 	end
 
+	-- LuaJIT's compiler off for the session (the Lua state it shares with the loader): with it on, 5 of 9
+	-- sessions in fresh games faulted in lua51.dll's allocator or left its heap corrupt (collectgarbage
+	-- 'count' 1.8e16 KB once the world was held), with it off 0 of 6 (instance 50, 2026-12-06,
+	-- probes/redlua_fault_probe.py variant jitoff, probes/adaptation_probe.py --jit-off). ctx.args.jit == '1'
+	-- leaves it on.
+	if jit and ctx.args.jit ~= '1' then
+		jit.off()
+		jit.flush()
+	end
+
 	-- The HUD, radar, notification feed and help text are hidden one frame at a time, so on every
 	-- tick, also while a command waits or a capture is pending (a shot's settle showed the minimap
 	-- and a notification otherwise, 2026-11-21).
