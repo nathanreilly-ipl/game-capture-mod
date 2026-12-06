@@ -196,7 +196,7 @@ GTA V Enhanced (fixed cameras before: roughness 0.21-0.90, Vinewood 0.8-1.1% of 
   cannot be compared). To decide: settle 80 for GTA V Enhanced (a sweep takes 13 min instead of 7).
   Also: exposure follows the view slowly even in a held world (+0.4 levels after 67 frames on a
   brighter view, 1.2-1.4 between steps when cycling views; `probes/step_exposure_probe.py`;
-  `SET_EXPOSURETWEAK` did not hold it).
+  `SET_EXPOSURETWEAK` did not hold it). Held since 2026-12-06 (`eye_lock`, README; VISUAL_CHECKS B1).
 - [x] **The clock of day moving the light between clip frames** (RDR2's fault, A5): not in GTA V,
   exposure drift 1.000 on both fixed cameras over 30 steps at Vinewood with its clock running
   (2026-11-24). Nothing to change.

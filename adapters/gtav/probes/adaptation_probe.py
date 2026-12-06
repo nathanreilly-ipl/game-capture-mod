@@ -15,7 +15,7 @@ the exe image's writable pages), the candidates written (`--write`, e.g. mult=0)
     CAPTURE_INSTANCE=50 CAPTURE_DISPLAY=:102 uv run --project . python -m adapters.gtav.probes.adaptation_probe \
         --take <take dir> [--target near_freecam_12_000] [--sweep near_sweep_wide_t000] [--poses 150] \
         [--phases sweep,find,write,sweep] [--write mult=0,min=0,max=0]
-    phases: sweep; steps:<camera>:<n> (n steps of 1/30 s with the camera at that clip-frame-1 pose, or first,
+    phases: sweep; takelike:<n> (n clip frames of every other fixed camera, a step between); steps:<camera>:<n> (n steps of 1/30 s with the camera at that clip-frame-1 pose, or first,
     the target after each); find; write
 
 Writes report.json and small pictures under out/probes/gtave_adaptation/<stamp>/.
@@ -30,8 +30,11 @@ Not reproduced here (instance 50, 2026-12-06, the take's location, clock and fir
 moved 172.66 -> 172.72 over 150 of the take's sweep poses at 80 frames each (12,000 frames held); 3 min held at
 the sweep's last pose, at near_freecam_13 (the pose the take steps at) or at the first pose, and steps at each,
 left it within 172.4-172.7; with the take's walkers and keep as well, 171.2-172.1 (walkers crossing it), no
-drop per step. So the eye does not do it by itself in a fresh game; what the take had that these runs did not
-(hours held, a game hours old, the pool's code) is open. The memory search (find, write) was not run.
+drop per step. What they lacked was many views between steps: takelike:4 (63 fixed cameras a clip frame, a step
+between) fell 1.0 -> 0.9883 -> 0.9855 -> 0.9863, and a real 10-clip-frame take of the 126 fixed cameras to 0.941.
+find: each adaptation setting once in the visual settings table (NVE's min 0.01, max 85, mult 0.86) and the
+three in a row in two blocks of the exe's data; write (all three 0 in the table and both blocks): takelike:5
+held 1.0000-0.9999. The adapter does this since (eyelock.py, setting eye_lock).
 Two of four fresh games faulted in RedLua (lua51.dll+0x5DDE, +0x5C83) within two minutes of the hold, with no
 crowd or keep; with LuaJIT's compiler off (--jit-off) 0 of 2.
 """
@@ -187,6 +190,30 @@ def main(argv=None):
                     ad.wait_frames(a.settle)
                     ad.advance(1 / 30)
                     row["after_step"].append(shot("step"))
+            elif ph.startswith("takelike:"):
+                # takelike:<n>: n clip frames as a take films them: every other fixed camera of clip frame 1 (freecam,
+                # temporal) shot in the take's order, then one step of 1/30 s; each frame's brightness against the
+                # first frame of this phase, camera by camera
+                n_frames = int(ph.split(":")[1])
+                cams = [s for s in frame1 if "freecam" in s["name"] or "temporal" in s["name"]][::2]
+                row["cameras"] = len(cams)
+                base, row["ratio"], row["within"] = {}, [], []
+                for fi in range(n_frames):
+                    vals = []
+                    for s in cams:
+                        n[0] += 1
+                        p = os.path.join(out, "%04d_tl.bmp" % n[0])
+                        ad.set_camera(s)
+                        ad.capture(p, a.settle)
+                        v = luma(p)
+                        os.remove(p)
+                        base.setdefault(s["name"], v)
+                        vals.append(v / base[s["name"]])
+                    row["ratio"].append(round(sum(vals) / len(vals), 4))
+                    row["within"].append([round(sum(vals[:8]) / 8, 4), round(sum(vals[-8:]) / 8, 4)])
+                    print("takelike frame %d: %.4f (first 8 %.4f, last 8 %.4f)" % (fi + 1, row["ratio"][-1], *row["within"][-1]), flush=True)
+                    if fi < n_frames - 1:
+                        ad.advance(1 / 30)
             elif ph.startswith("dwell:"):
                 # dwell:<camera or first>:<seconds>: the camera held at that pose for that many real seconds in the
                 # held world (a take's clip frame lasts minutes, its sweep half an hour), the target after it
@@ -224,6 +251,20 @@ def main(argv=None):
                     found[k] = {"value": v, "places": sorted(set(table) | set(places))[:40],
                                 "table": [hex(x) for x in table], "image": [hex(x) for x in places][:40]}
                 row["found"] = {k: {x: f[x] for x in ("value", "table", "image")} for k, f in found.items()}
+                # live copies: the maximum and the multiplier side by side in the exe's data (two such pairs in Enhanced
+                # 1.0.1158, 2026-12-06); the floats around each pair dumped, the minimum taken if it is within 16 bytes
+                pairs = []
+                if "max" in found and "mult" in found:
+                    mults = {int(x, 16) for x in found["mult"]["image"]}
+                    for m in (int(x, 16) for x in found["max"]["image"]):
+                        if m + 4 in mults:
+                            around = struct.unpack("<16f", proc.read(m - 32, 64))
+                            near_min = [m - 32 + 4 * i for i, x in enumerate(around)
+                                        if abs(x - found.get("min", {}).get("value", -1)) < 1e-6 and abs(m - 32 + 4 * i - m) <= 16]
+                            pairs.append({"max": m, "mult": m + 4, "min": near_min[:1],
+                                          "around": [round(x, 5) for x in around]})
+                row["pairs"] = [dict(p, max=hex(p["max"]), mult=hex(p["mult"]), min=[hex(x) for x in p["min"]]) for p in pairs]
+                found["_pairs"] = pairs
                 ad._adapt_proc = proc
             elif ph == "write":
                 proc = getattr(ad, "_adapt_proc", None)
@@ -232,7 +273,11 @@ def main(argv=None):
                     f = found.get(k)
                     if not f or proc is None:
                         continue
-                    for addr in f["places"]:
+                    # only the table's entry and the live pairs, never every float of the same value in the exe
+                    targets = [int(x, 16) for x in f["table"]]
+                    for pr in found.get("_pairs", []):
+                        targets += pr[k] if k == "min" else ([pr[k]] if k in ("max", "mult") else [])
+                    for addr in targets:
                         old = struct.unpack("<f", proc.read(addr, 4))[0]
                         proc.write(addr, struct.pack("<f", float(v)))
                         written.append({"name": k, "addr": hex(addr), "old": old, "new": float(v)})

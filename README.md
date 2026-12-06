@@ -884,7 +884,14 @@ a 32-camera moving sample at Vinewood (960 shots, 30 steps) passed QC. What diff
   for 300 frames each. 40 frames after the cut, the view came out at 104.30 and 104.38 against
   103.41 settled. An adapting exposure would move the two in opposite directions; they moved
   together by about 1, which is the settle after a cut (DLSS and temporal history), and were back
-  at 103.4 after 600 frames. So GTA V needs no exposure lock.
+  at 103.4 after 600 frames. That short check missed what a take does: through a clip frame's many
+  views the eye creeps towards what they meter and the next step pulls it back, so the pool's
+  takes (2026-12-05) had their fixed cameras at 0.94 (Vespucci Beach park) and 0.81-0.90
+  (Vinewood) of clip frame 1 between sweeps, back at 1.0 after each sweep. Since 2026-12-06 the
+  adapter holds the eye from the hold to its end (setting `eye_lock`, `adapters/gtav/eyelock.py`:
+  the three adaptation step settings 0 in the visual settings and in their two live copies). A
+  10-clip-frame take of Vespucci's 126 fixed cameras on instance 50: 0.941 of clip frame 1 from
+  clip frame 4 on without it, 1.0000-1.0001 (every camera within 0.15%) with it.
 - **Speed.** About 158 frames/s at 2560x1440 with ray tracing at the Alamo Sea, 94 in Vinewood with
   DLSS 5; 0.30 s per shot, 0.53 s with a moving crowd.
 - **Freeze**: the same minimum step, found the same way (a different address). Find it before

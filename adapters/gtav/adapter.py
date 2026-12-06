@@ -34,6 +34,13 @@ Settings (job settings "adapter"):
                   automatic it meters every view like an auto-exposure: at Vinewood, 2026-11-22, the
                   logged paper white went 0.29-1.41x over one frozen run and one view shot six times
                   came out at 102.3-104.7 mean luma (tools/exposure_check.py)
+    eye_lock      hold the game's eye adaptation from the hold to its end (True): the three adaptation
+                  step settings written 0 in the visual settings and their two live copies (eyelock.py).
+                  Without it a take's fixed cameras crept brighter through each held clip frame and
+                  darker at each step: 0.94 (Vespucci) to 0.81 (Vinewood) of clip frame 1 between
+                  sweeps, back to 1.0 after each (pool takes, 2026-12-05); with it a take-like run
+                  held 0.9999-1.0000 over five clip frames (probes/adaptation_probe.py, 2026-12-06).
+                  If the places are not found the take goes on and its render settings say so
 
 While frozen the population multipliers are 0: with more people than its budget the game
 despawns and spawns people even in a frozen world (7 gone and 9 new within 60 m over 3,000
@@ -56,6 +63,7 @@ from capture.adapter import Adapter, AdapterError
 from ..common import mem, redlua, window
 from ..common.optiscaler_live import OptiScalerLive
 from . import install, install_enhanced, launch, settings_menu, zones
+from .eyelock import EyeLock
 from .timestep import MinStep
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -71,7 +79,7 @@ A = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]])
 
 DEFAULTS = {"settle": 80, "step_frame_s": 0.0005, "first_settle": 90, "clock_settle": 240, "park_height": 10.0,
             "min_step": 1e-7, "populate_s": 45, "crowd": 12, "crowd_radius": 10.0, "lock_white_point": True,
-            "keep_radius": 150.0}
+            "keep_radius": 150.0, "eye_lock": True}
 
 
 def game_dir(game="gtav"):
@@ -119,6 +127,8 @@ class GTAVAdapter(Adapter):
         self.last_size = None
         self._parked_from = None
         self.min_step = MinStep(self.edition.exe)
+        self.eye = EyeLock(self.edition.exe)
+        self.eye_held = None       # what holding the eye answered (eye_lock), for the take's render settings
         self.dlss5 = OptiScalerLive(game_dir(self.name))   # DLSS 5, if installed there
         self.white_point = None    # DLSS 5's white point held for the take, if any
         self.kept = None           # what `keep` answered when the world was first held
@@ -169,6 +179,7 @@ class GTAVAdapter(Adapter):
             self.sess.end()
             self.sess = None
         self.min_step.close()
+        self.eye.close()
 
     def render_settings(self):
         out = {"window_client_size": window.client_size(self.hwnd), "frame_size": self.last_size,
@@ -182,6 +193,8 @@ class GTAVAdapter(Adapter):
             out["kept"]["radius_m"] = float(self.settings["keep_radius"])
         if self.wind is not None:
             out["wind_speed_ms"] = self.wind
+        if self.eye_held is not None:
+            out["eye_lock"] = self.eye_held
         if self.crowd:
             out["crowd"] = dict(self.crowd, radius_m=float(self.settings.get("crowd_radius") or 12))
         return out
@@ -330,6 +343,13 @@ class GTAVAdapter(Adapter):
         if float(st["frame_time"]) > 10 * float(self.settings["min_step"]):
             raise AdapterError("the world is not frozen: frame time %s s at time scale 0" % st["frame_time"])
         self._lock_white_point()
+        if self.settings.get("eye_lock"):
+            # the eye held where it adapted at the first pose until the hold ends (eyelock.py)
+            try:
+                self.eye_held = self.eye.hold()
+            except (RuntimeError, OSError) as e:
+                self.eye_held = {"held": False, "error": str(e)[:200]}
+                print("eye_lock: not held: %s" % e, flush=True)
 
     def set_camera(self, shot):
         self._pose(shot["pos"], shot["right"], shot["fwd"], shot["up"], shot["vfov_deg"])
@@ -455,6 +475,7 @@ class GTAVAdapter(Adapter):
         finally:
             self.frozen = False
             self.min_step.restore()
+            self.eye.release()
             self._unlock_white_point()
 
 

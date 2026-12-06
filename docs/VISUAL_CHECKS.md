@@ -233,10 +233,15 @@ view, and cycling three views over steps moved the frame 1.2-1.4 levels (Vinewoo
 Vespucci Beach park take (2026-12-05): every camera brightens within a held clip frame (0.931 -> 0.942 of clip
 frame 1 over 130 shots, about 0.99 by the end of a 30-minute sweep) and darkens 1-2% at each step, so the fixed
 cameras sit 6.5% darker than at clip frame 1 and jump 8-10 levels after each sweep (clip frames 2, 53, 104),
-then fade back over five clip frames; the Venice take of the same day has none. Not reproduced in a fresh game
-at the same place (`adapters/gtav/probes/adaptation_probe.py`, 2026-12-06): held sweeps, 3-minute holds and
-steps at any of its views left the frame within 0.3 levels. Check a GTA V take: the fixed cameras' brightness
-per clip frame from `capture_log.jsonl`, against clip frame 1, after the sweep frames.
+then fade back over five clip frames; the Venice take of the same day has none, Vinewood's swings 0.81-1.04.
+It needs many views between steps: held sweeps, 3-minute holds at one view and steps between single views
+left the frame within 0.3 levels, while a take-like run of 63 fixed cameras a clip frame fell to 0.986 in
+three (`adapters/gtav/probes/adaptation_probe.py`, 2026-12-06), and a real 10-clip-frame take of the 126 fixed
+cameras to 0.941. Fixed the same day: the adapter holds the eye from the hold to its end (`eye_lock`,
+`adapters/gtav/eyelock.py`: `Adaptation.min.step.size`, `.max.step.size`, `.step.size.mult` written 0 in the
+visual settings table and their two live copies): the same take held 1.0000-1.0001, every camera within
+0.15%. Check a GTA V take: the fixed cameras' brightness per clip frame from `capture_log.jsonl` against clip
+frame 1, after the sweep frames; `eye_lock` in the take's render settings.
 
 **B2. Exposure that drifts over a take, or a flash at the start.** The first clip frames are
 brighter or darker and the rest converge, or it keeps drifting.
