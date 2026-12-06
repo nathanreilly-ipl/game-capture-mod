@@ -164,7 +164,7 @@ class Session:
                      "id=%s\nfile=%s\ntimeout_s=%d\nidle_s=%d\n" % (self.job_id, job_ref(exchange, job_file, staged, game), timeout_s, idle_s))
         self.state = self._wait_for(0, 30)
 
-    def _wait_for(self, seq, timeout):
+    def _wait_for(self, seq, timeout, name=None):
         deadline = time.time() + timeout
         out_path = os.path.join(self.exchange, "session_out.txt")
         while time.time() < deadline:
@@ -175,13 +175,14 @@ class Session:
             if result:
                 raise RuntimeError("session job ended: %s %s" % (result.get("status"), result.get("message")))
             time.sleep(0.005)
-        raise TimeoutError("no answer to command %d" % seq)
+        # the command's name too: a game that faults mid-command (GTA V's RedLua, BACKLOG) shows which one it was
+        raise TimeoutError("no answer to command %d%s" % (seq, " (%s)" % name if name else ""))
 
     def cmd(self, name, *args, timeout=30):
         self.seq += 1
         write_atomic(os.path.join(self.exchange, "session_in.txt"),
                      "seq=%d\ncmd=%s\nargs=%s\n" % (self.seq, name, " ".join(str(a) for a in args)))
-        kv = self._wait_for(self.seq, timeout)
+        kv = self._wait_for(self.seq, timeout, name)
         if kv.get("status") != "ok":
             raise RuntimeError("%s failed: %s" % (name, kv.get("message")))
         self.state = kv

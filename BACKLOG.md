@@ -637,7 +637,11 @@ step above, and a 32-camera moving sample at Vinewood passed QC; no full take ye
   alone did not, 20,000 calls or several sessions each (the probe's docstring). Stopping the collector only
   postponed it (2.4 MB of garbage in 81 s; its restart faulted). To find: which combination (keep with the
   hold, the steps' pauses, the script camera), with more trials; a newer RedLua build. Meanwhile a game
-  restart between GTA V takes avoids the case that faulted every time.
+  restart between GTA V takes avoids the case that faulted every time, but not every fault: the pool's
+  fresh starts on 2026-12-06 began 1 take cleanly and faulted at 1 (lua51.dll+0x5DE2 in the new game's
+  first session, Venice Beach arcade walk), 55 s after go_to began and 2 s after the take logged its rig
+  origin, so in hide_subject or the first commands of begin_frozen (the pose, a 60-frame wait, density 0,
+  keep). A session's timeout names its command since then ("no answer to command 19 (keep)").
 - **Enhanced: the game's protection crashes it now and then.** Four times in about 18 sessions;
   all four of Rockstar's crash dumps (`%LOCALAPPDATA%\Rockstar Games\GTAV Enhanced\CrashLogs`)
   fault at `GTA5_Enhanced.exe+0x13f8980`, `mov qword ptr [0], 0x621`: a crash on purpose, in code
