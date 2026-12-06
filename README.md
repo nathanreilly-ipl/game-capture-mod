@@ -1169,6 +1169,14 @@ PC's bundle>` (50 steps, then nothing to do), the saves copied in, one start and
   settings `glitch_recheck`, `glitch_region`, `glitch_clock_frames` (off by default) shoot a fixed
   clip camera again in the same instant when it jumps from its last clip frame: Badlands' one-clip-frame
   gas station drop-out (cyberpunk-071, VISUAL_CHECKS E5) was the same 420 frames later.
+  Open (QC round 12, 2026-12-06): listed people 33-42 m out are sometimes not drawn for a few clip
+  frames (cyberpunk-081/082), far buildings become their proxy for one clip frame (071), and Badlands'
+  bush changes shading once per take (003/046). Six replays changing the view the world runs and
+  settles at (streaming culling off: Fallback, VisibilityQuery; the pre-roll at the metered view;
+  steps at camera 16's view, `step_camera`; the camera turning through the settle, `step_spin_deg`)
+  removed none of them; facing the station helped it at Badlands and broke Kabuki's camera 00. Those
+  settings stay off. Crowd characters with no real-world look are re-dressed when the world is first
+  held (setting `redress`, VISUAL_CHECKS E12).
 - **DLSS 5** (`install cyberpunk --optiscaler`, off by default; `--dlss-nr <nvngx_dlssnr.dll>`):
   OptiScaler's DLSS 5 fork as `OptiScaler.asi` in `bin\x64\plugins`, running on the output of the
   game's own DLSS (DLAA with Ray Reconstruction, which stays on: the picture stays denoised).

@@ -550,6 +550,16 @@ walker-minute with take-like frames and 1.68 with play-like frames of 28-36 ms
 and too late. RDR2 (Theater corner crowd take,
 2026-12-04): 2 contacts among 55 people over 119 clip frames.
 
+**E12. People whose look has no real counterpart.** A crowd character dressed in something no real
+person wears (plausibility).
+Check: look at the people the obstacle list names nearest the rig in the frames; the game's
+appearance names in the census.
+Games: Cyberpunk 2077's chrome-skinned "dolls" (`service__sexworker_wa_doll_09` full body, `_05` the
+head; QC round 12, cyberpunk-085, Badlands' red smoker): re-dressed to an ordinary appearance of their
+own record (`doll_07`) when the world is first held (adapter setting `redress`, session command
+`redress`, render metadata `redressed`, since 2026-12-06); `adapters/cyberpunk/probes/dress_probe.py`
+shows a character in each appearance at one held instant.
+
 ### F. Things on screen and the frame itself
 
 **F1. The HUD and mod overlays.** Hide the HUD every frame if the game redraws it; turn mod
