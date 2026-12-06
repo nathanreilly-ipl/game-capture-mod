@@ -229,7 +229,14 @@ and 6-11 in three takes of the day before. A take's check: `sweeptrace` and
 `steplock` in the probe; `exposure_by_frame` in `temporal_flicker.py` over a retake. GTA V adapts
 slowly even in a held world: a view came back 0.4 levels brighter after 67 frames on a brighter
 view, and cycling three views over steps moved the frame 1.2-1.4 levels (Vinewood, 2026-11-23,
-`adapters/gtav/probes/step_exposure_probe.py`); `SET_EXPOSURETWEAK` did not hold it (open).
+`adapters/gtav/probes/step_exposure_probe.py`); `SET_EXPOSURETWEAK` did not hold it (open). The pool's
+Vespucci Beach park take (2026-12-05): every camera brightens within a held clip frame (0.931 -> 0.942 of clip
+frame 1 over 130 shots, about 0.99 by the end of a 30-minute sweep) and darkens 1-2% at each step, so the fixed
+cameras sit 6.5% darker than at clip frame 1 and jump 8-10 levels after each sweep (clip frames 2, 53, 104),
+then fade back over five clip frames; the Venice take of the same day has none. Not reproduced in a fresh game
+at the same place (`adapters/gtav/probes/adaptation_probe.py`, 2026-12-06): held sweeps, 3-minute holds and
+steps at any of its views left the frame within 0.3 levels. Check a GTA V take: the fixed cameras' brightness
+per clip frame from `capture_log.jsonl`, against clip frame 1, after the sweep frames.
 
 **B2. Exposure that drifts over a take, or a flash at the start.** The first clip frames are
 brighter or darker and the rest converge, or it keeps drifting.

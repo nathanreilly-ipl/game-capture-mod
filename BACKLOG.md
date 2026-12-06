@@ -642,6 +642,9 @@ step above, and a 32-camera moving sample at Vinewood passed QC; no full take ye
   first session, Venice Beach arcade walk), 55 s after go_to began and 2 s after the take logged its rig
   origin, so in hide_subject or the first commands of begin_frozen (the pose, a 60-frame wait, density 0,
   keep). A session's timeout names its command since then ("no answer to command 19 (keep)").
+  Keep is not needed for it: on instance 50 the same day a game's first session with no crowd and no keep
+  (`probes/adaptation_probe.py` at Vespucci Beach park) faulted at lua51.dll+0x5DDE 90 s after RedLua's
+  main(), at command 60 (a wait among camera poses after the hold).
 - **Enhanced: the game's protection crashes it now and then.** Four times in about 18 sessions;
   all four of Rockstar's crash dumps (`%LOCALAPPDATA%\Rockstar Games\GTAV Enhanced\CrashLogs`)
   fault at `GTA5_Enhanced.exe+0x13f8980`, `mov qword ptr [0], 0x621`: a crash on purpose, in code
