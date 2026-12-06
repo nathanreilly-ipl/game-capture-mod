@@ -300,6 +300,8 @@ Settings (job settings "adapter"):
     redress_m       how far from the spot redress looks (60)
     step_spin_deg   degrees a frame the camera turns round the vertical during a time step, so nothing stays behind the
                     view the world runs at (0: none; Mid-clip changes)
+    step_camera     a clip camera of the take (e.g. near_temporal_16) whose first pose time steps and step_settle are taken
+                    at instead of the metered view, when the take has it (None: the metered view)
     step_view       the name of a take's shot whose view time steps (and step_settle) are taken at instead of the metered
                     view, for probing (none)
     preroll_meter_steps  the last this many of the take loop's pre-roll steps (preroll_steps) are taken at the metered
@@ -367,7 +369,7 @@ DEFAULTS = {"settle": 120, "first_settle": 240, "clock_settle": 240, "park_depth
             # (QC round 12, cyberpunk-085: see People with no real counterpart above)
             "redress": {"sexworker_wa_doll_09": "service__sexworker_wa_doll_07",
                         "sexworker_wa_doll_05": "service__sexworker_wa_doll_07"},
-            "redress_m": 60.0}
+            "redress_m": 60.0, "step_camera": None}
 
 
 def _rz(deg):
@@ -531,6 +533,13 @@ class CyberpunkAdapter(Adapter):
         field of view of the take's shots while the world still runs."""
         widest = max(float(s["vfov_deg"]) for st in shots["steps"] for s in st["shots"])
         self._shots_by_name = {s["name"]: s for st in shots["steps"] for s in st["shots"]}
+        cam = self.settings.get("step_camera")
+        self._step_cam_shot = None
+        if cam and len(shots["steps"]) > 1:
+            for s_ in shots["steps"][0]["shots"]:
+                if ("_%s_" % cam) in str(s_.get("name")) and s_.get("kind") not in FROZEN_KINDS:
+                    self._step_cam_shot = s_
+                    break
         self.settings["render_vfov"] = widest
         self._set_render_fov()
         every = [s for st in shots["steps"] for s in st["shots"] if all(k in s for k in ("pos", "right", "fwd", "up"))]
@@ -1043,6 +1052,8 @@ class CyberpunkAdapter(Adapter):
         name = self.settings.get("step_view")
         if name and name in (getattr(self, "_shots_by_name", None) or {}):
             return self._shots_by_name[name]
+        if getattr(self, "_step_cam_shot", None) is not None and getattr(self, "_meter_view", None) is not None:
+            return self._step_cam_shot
         return getattr(self, "_meter_view", None)
 
     def advance(self, seconds):
