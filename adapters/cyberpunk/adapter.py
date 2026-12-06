@@ -259,7 +259,10 @@ A replay of round 14's Cherry clip with it (probes/replay_take.py, 30 clip frame
 (69 people listed in every clip frame; round 14 80-82, changing), camera 00 pops 6 -> 0 (tools/temporal_flicker.py),
 the stair top unchanged through the clip. People still walk (25 of 69 tracks over 0.5 m/s) and traffic drives: the
 crowd system off stops its spawning and recycling, not the people it has. Camera 16's roughness 0.56 -> 1.19 is cars
-and a walker passing close in this visit (its frame 1 against 30).
+and a walker passing close in this visit (its frame 1 against 30). Kabuki, the same: camera 00's far steps keep their walkers through
+clip frames 2-30 (round 14 emptied and refilled them at 5-7 and 9), camera 00 pops 1 -> 0. Not changed by it: a walker
+there drawn at clip frame 1 and not from 2 though listed at the same spot in both (40.3 m from camera 00), the 'listed
+but not drawn' kind of What is drawn in a held world (cyberpunk-078/082, cause not found).
 
 HUD: the UI's "Empty" game context removes all of it (minimap, quest tracker, calls, hints).
 
