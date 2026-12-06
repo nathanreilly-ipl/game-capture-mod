@@ -1186,10 +1186,15 @@ PC's bundle>` (50 steps, then nothing to do), the saves copied in, one start and
   cameras first (`shot_order` fixed_first): a picture keeps a trace of the view shot before it (Cherry's
   camera 00 tint steps at 2/12/20 -1.5 -> 0.13, first-step ratio 2.46 -> 0.99; VISUAL_CHECKS D4). The
   step-view settings of round 12 (`step_camera`, `step_spin_deg`, `preroll_meter_steps`, `step_view`)
-  changed none of these and stay off. Open (QC round 13, 2026-12-06): people about 41 m out on
-  Kabuki's far steps are drawn in some clip frames and not in others (cyberpunk-082; Crowd
-  `UseFrustum` false and long last-seen times did not help), and the obstacle list gains a person near
-  its 40 m reach after clip frame 1 (037, listing only). Crowd characters with no real-world look are
+  changed none of these and stay off. While the world is held the crowd system is off (engine option
+  `Crowd/Enabled` false, setting `hold_options`, given back when the world runs, since 2026-12-06): it
+  recycled far people between clip frames whenever the camera moved through the take's views, a crowd
+  entity jumping 6-60 m to a spawn spot in one step (QC round 14, cyberpunk-037/082; VISUAL_CHECKS E2;
+  `probes/crowd_probe.py`). People already there keep walking and traffic drives; a replay of round 14's
+  Cherry clip had `npc_tracks.py` pops 20 -> 0 and camera 00 pops 6 -> 0. A take's crowd is whoever
+  stood there when the world was held: nobody new arrives mid-clip. Open (QC round 14, 2026-12-06): at
+  Kabuki one walker 40 m from camera 00 stays listed in place but is not drawn from clip frame 2
+  (cyberpunk-082, the "listed but not drawn" family of cyberpunk-078). Crowd characters with no real-world look are
   re-dressed when the world is first held (setting `redress`, VISUAL_CHECKS E12).
 - **DLSS 5** (`install cyberpunk --optiscaler`, off by default; `--dlss-nr <nvngx_dlssnr.dll>`):
   OptiScaler's DLSS 5 fork as `OptiScaler.asi` in `bin\x64\plugins`, running on the output of the

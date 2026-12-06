@@ -432,6 +432,18 @@ player: people 22-38 m out were first listed at clip frame 2 (QC round 10, cyber
 When the world is first held the parked player now visits eight points 25 m around the spot and what the
 queries find there is kept for the take (setting `census_m`): a replay of round 10's Cherry clip listed 86
 people at clip frame 1 instead of 63, 2 first listed at clip frame 2 instead of 10 (2026-12-05).
+Cyberpunk's crowd system recycles its people while the world is held whenever the camera moves between
+views: a crowd entity jumps 6-60 m to a spawn spot in one 1/30 s step and new ones appear there (QC round
+14, cyberpunk-037/082: five different people in turn at the head of Cherry's stairs, Kabuki's far steps
+emptied and refilled). `adapters/cyberpunk/probes/crowd_probe.py` holds the world as a take does and counts
+appears, vanishes and jumps (over 1 m in one step) per step by entity id: at Cherry with the camera at one
+view 0 new over 15 steps; with the clip frame's cameras set in turn 4 new and 13 jumps in 8 steps. Crowd
+SpawnLimit 0 is refused (reads back 1). The adapter switches the crowd off while the world is held (engine
+option Crowd/Enabled false, setting `hold_options`, given back when the world runs): 0 new and 3 jumps, all
+in the first step (absorbed by the pre-roll); a replay of round 14's Cherry clip had `npc_tracks.py` pops
+20 -> 0 (69 people listed in every clip frame), camera 00 pops 6 -> 0, and the people already there keep
+walking and traffic drives (2026-12-06). A held take then gains no newcomers, as a 1-2 s clip of a real
+street rarely would.
 Objects hanging in the air (a bag, a held item) where nobody is drawn: in Cyberpunk a person listed by the
 obstacle query can be left undrawn for many clip frames and drawn all at once later (QC round 11,
 cyberpunk-078: two men at the head of Cherry's stairs, clip frames 1-25, a bag one of them carries hanging
