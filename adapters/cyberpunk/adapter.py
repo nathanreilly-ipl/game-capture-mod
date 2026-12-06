@@ -298,6 +298,8 @@ Settings (job settings "adapter"):
                     is first held ('-' removes the character; {} none). Default: Badlands' chrome dolls doll_09 and
                     doll_05 -> doll_07 (People with no real counterpart)
     redress_m       how far from the spot redress looks (60)
+    preroll_meter_steps  the last this many of the take loop's pre-roll steps (preroll_steps) are taken at the metered
+                    view, as every clip step is (0: the pre-roll's own views throughout; Mid-clip changes)
     census_each_step  the census (census_m) again after every time step, the world held (False; What is drawn)
     glitch_recheck  frames before a fixed clip camera is shot again in the same instant when its shot differs from its
                     last clip frame in 12 or more 6x6 blocks (of 480x270) by over 24 levels; the shot closer to the
@@ -759,6 +761,7 @@ class CyberpunkAdapter(Adapter):
         self._last_clip = {}
         self._time_ahead = 0.0
         self._stepped, self._steps_taken = False, 0
+        self._shots_taken = 0
         self._pose(s["pos"], s["right"], s["fwd"], s["up"], s["vfov_deg"])
         st = self.sess.cmd("wait", self.settings["first_settle"], timeout=60)
         self.frozen = True
@@ -881,6 +884,7 @@ class CyberpunkAdapter(Adapter):
 
     def capture(self, path, settle):
         self._shot_since_pose = True
+        self._shots_taken = getattr(self, "_shots_taken", 0) + 1
         settle = int(settle or self.settings["settle"])
         if self._stepped and int(self.settings.get("step_settle") or 0) > 0:
             # the light after a time step settles at the view the step was taken at before any shot, so the
@@ -1033,7 +1037,11 @@ class CyberpunkAdapter(Adapter):
         """Exactly `seconds` of world time: the world runs at a reduced time dilation, in stages
         ten times slower each as the target comes near, and is held again. The parked player fell
         a little meanwhile, so it is parked again and the camera's anchor measured again."""
-        if (self.clock_held and getattr(self, "_meter_view", None) is not None and getattr(self, "_shot_since_pose", False)
+        pre_meter = int(self.settings.get("preroll_meter_steps") or 0)
+        in_preroll_tail = (pre_meter > 0 and not getattr(self, "_shot_since_pose", False) and not getattr(self, "_shots_taken", 0)
+                           and self._steps_taken >= int(getattr(self, "preroll_steps", 0) or 0) - pre_meter)
+        if (self.clock_held and getattr(self, "_meter_view", None) is not None
+                and (getattr(self, "_shot_since_pose", False) or in_preroll_tail)
                 and self.exposure and self.exposure.get("mode") == "meter"):
             # A step runs the real-time clock for its 1/fps, and auto-exposure with it: it would adapt
             # towards whichever shot came last (QC round 6, cyberpunk-014: whole-frame steps of 1-2% at
