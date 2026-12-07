@@ -51,6 +51,9 @@ and the reach (QC round 5 asked for it: a walker entering at 8.8 m of an 8.7 m r
         projected into the picture (its corners' outline), the track's name and distance beside it,
         entering and leaving in yellow, flagged steps in red; one image per clip frame under
         <out>/npc_tracks_<camera>/ and a contact sheet npc_tracks_<camera>.jpg (--sheet-only: the sheet)
+    --tracks n:68[,n:38]   with --draw: those tracks alone, their projected centre printed per clip
+        frame, and the sheet (npc_tracks_<camera>_n68.jpg) cropped around them over the whole take, to
+        settle a listed person drawn or not drawn (QC cyberpunk round 15 asked for it, 2026-12-07)
 
 Each flag carries seen_by (with the take's shots.json): the cameras whose shot at that clip frame
 has the track's box inside its picture (the frustum only; what stands in front is not checked). An
@@ -457,9 +460,14 @@ def keys_by_thing(rows):
     return out
 
 
-def draw_on_frames(take, rep, camera, out_dir, frames=True):
+def draw_on_frames(take, rep, camera, out_dir, frames=True, only=None):
     """Each clip frame of one camera with every listed box projected into it (the outline of its
-    corners), the track's name and distance from the lens beside it. Returns the contact sheet's path."""
+    corners), the track's name and distance from the lens beside it. Returns the contact sheet's path.
+
+    only: track names (["n:68"]): those tracks alone are drawn, and the contact sheet holds crops
+    around them (the same crop in every clip frame: the union of their boxes over the take, padded),
+    so a listed person can be found in the picture or found missing from it; each frame where the
+    box is in the picture is printed with its projected centre (fractions of the frame)."""
     from PIL import Image, ImageDraw, ImageFont
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from take_frames import frame_file, _strip
@@ -480,6 +488,8 @@ def draw_on_frames(take, rep, camera, out_dir, frames=True):
     if frames:
         os.makedirs(d, exist_ok=True)
     thumbs = []
+    full = []                      # (clip frame, picture) for the crop sheet
+    boxes = []                     # the chosen tracks' boxes in pixels, over the take
     for st in shots["steps"]:
         # a shot several cameras share (the ST-DM moving camera's clip frame 1 is camera 00's) serves each
         sh = next((s for s in st["shots"] if camera == s["name"].split("_", 1)[1].rsplit("_", 1)[0]
@@ -521,6 +531,13 @@ def draw_on_frames(take, rep, camera, out_dir, frames=True):
             if max(xs) < 0 or min(xs) > W or max(ys) < 0 or min(ys) > H:
                 continue
             name = names.get((fr, tuple(round(float(v), 3) for v in th["center"])), "?")
+            if only and name not in only:
+                continue
+            if only:
+                boxes.append((min(xs), min(ys), max(xs), max(ys)))
+                print("  %s clip frame %2d: %s at (%.3f, %.3f) of the frame, %.1f m from the lens, z %.2f" % (
+                    camera, fr, name, (min(xs) + max(xs)) / 2 / W, (min(ys) + max(ys)) / 2 / H,
+                    float(np.linalg.norm(c - pos)), float(c[2])))
             col = (255, 60, 60) if (name, fr) in bad else (255, 220, 0) if (name, fr) in moving else (90, 220, 255)
             dr.rectangle([min(xs), min(ys), max(xs), max(ys)], outline=col, width=max(2, W // 640))
             dr.text((min(max(min(xs), 0), W - W // 5) + 4, min(max(min(ys) - H // 30, 0), H - H // 20)), "%s %s %.1f m" % (name, th.get("kind", ""), float(np.linalg.norm(c - pos))),
@@ -529,14 +546,34 @@ def draw_on_frames(take, rep, camera, out_dir, frames=True):
         if frames:
             im.save(os.path.join(d, "frame_%02d.jpg" % fr), quality=88)
         thumbs.append(im.resize((480, int(480 * H / W))))
+        if only:
+            full.append((fr, im))   # full-size pictures kept only for the crop sheet
     if not thumbs:
         return None
+    if only:
+        if not boxes:
+            print("  %s: %s in no picture of this camera" % (camera, ",".join(sorted(only))))
+            return None
+        W, H = full[0][1].size
+        x0, y0 = max(0, min(b[0] for b in boxes)), max(0, min(b[1] for b in boxes))
+        x1, y1 = min(W, max(b[2] for b in boxes)), min(H, max(b[3] for b in boxes))
+        pad = max(40, int(0.6 * max(x1 - x0, y1 - y0)))
+        x0, y0, x1, y1 = max(0, int(x0) - pad), max(0, int(y0) - pad), min(W, int(x1) + pad), min(H, int(y1) + pad)
+        tw = 360
+        thumbs = []
+        for fr, im in full:
+            t = im.crop((x0, y0, x1, y1))
+            t = t.resize((tw, max(1, int(tw * (y1 - y0) / max(1, x1 - x0)))))
+            ImageDraw.Draw(t).text((4, 4), "%d" % fr, fill=(255, 255, 0))
+            thumbs.append(t)
+        print("  %s crop (pixels): %d,%d - %d,%d" % (camera, x0, y0, x1, y1))
     cols = 6
     tw, th_ = thumbs[0].size
     sheet = Image.new("RGB", (tw * cols, th_ * ((len(thumbs) + cols - 1) // cols)))
     for i, t in enumerate(thumbs):
         sheet.paste(t, ((i % cols) * tw, (i // cols) * th_))
-    path = os.path.join(out_dir, "npc_tracks_%s.jpg" % camera)
+    path = os.path.join(out_dir, "npc_tracks_%s%s.jpg" % (camera, "" if not only else "_" + "_".join(
+        sorted(o.replace(":", "") for o in only))))
     sheet.save(path, quality=85)
     return path
 
@@ -583,6 +620,7 @@ def main(argv=None):
     ap.add_argument("--fps", type=float, default=30.0)
     ap.add_argument("--draw", help="cameras to draw the tracks onto, comma-separated (near_temporal_00,near_moving)")
     ap.add_argument("--sheet-only", action="store_true", help="with --draw: the contact sheet alone, not every frame")
+    ap.add_argument("--tracks", help="with --draw: only these tracks (n:68,n:38), and the sheet crops around them")
     a = ap.parse_args(argv)
     rep = analyse(a.take, a.fps)
     out = a.out or os.path.join(a.take, "qc")
@@ -606,7 +644,8 @@ def main(argv=None):
                 " / ".join(c_["tracks"]), c_["frames"][0], c_["frames"][-1], len(c_["frames"]), c_["closest_m"], c_["deepest_m"]))
         for cam in (a.draw or "").split(","):
             if cam:
-                print("drew", draw_on_frames(a.take, rep, cam.strip(), out, frames=not a.sheet_only))
+                print("drew", draw_on_frames(a.take, rep, cam.strip(), out, frames=not a.sheet_only,
+                                           only={t.strip() for t in a.tracks.split(",")} if a.tracks else None))
     else:
         print(json.dumps(rep))
     return 0
