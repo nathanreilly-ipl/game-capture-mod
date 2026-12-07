@@ -281,8 +281,17 @@ picture (39 in the three clips) was cropped through clip frames 1-30, its box's 
 against the median 1.1-2.4 but for one (Kabuki camera 00 n:17, 9.1: a car driving out from in front of it). The raycast
 from that camera hits a wall 3.2 m in front of n:17, and n:68, the one person listed late (clip frame 2), walks behind
 an ad kiosk in every clip frame of camera 16. So both are out of every picture. temporal_flicker pops 0 in every
-fixed camera of the three clips. This round's Kabuki camera 00 does not frame the far steps of cyberpunk-082, so that
-spot is unmeasured.
+fixed camera of the three clips. (Round 15's Kabuki camera 00 did frame the far steps of cyberpunk-082 after all: its
+pose looks due east at them, top centre behind the parked cars, pixels about 1150-1500 x 230-440.)
+Round 16 (2026-12-07): in round 16's Kabuki clip the same three people on the far steps are drawn in all 30 clip frames
+of camera 00. In a replay of its first 10 clip frames (probes/replay_take.py, the round's defaults with devices_keep) a
+walker there was drawn at clip frames 1, 2, 4 and 6 and not at 3, 5, 7-10, at a different height on the steps each
+time, and nobody was listed there (the only listed person near that spot stood still). In a held session at camera
+00's pose (probes/held_driver.py), 13 captures over 12 steps of 1/30 s, camera 16 shot between them in 6, the one person
+on the steps (a crowd tenant 39.1-39.7 m from the parked player, found by the targeting search only) was drawn in every
+capture. So the 'drawn in some clip frames' kind is still there, now for an unlisted person; the top of the steps is
+41-42 m from the parked player, past what the obstacle queries reach, which fits people beyond about 40 m of the player
+being drawn by some other means than a listed character (not measured; cyberpunk-082 open).
 
 HUD: the UI's "Empty" game context removes all of it (minimap, quest tracker, calls, hints).
 
