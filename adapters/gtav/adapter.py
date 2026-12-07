@@ -29,6 +29,9 @@ Settings (job settings "adapter"):
     keep_radius   the people and vehicles within this many metres of the first camera become the
                   session's own when the world is first held, so the game cannot remove them while
                   the world steps (150; 0 = not). Given back when the session ends
+    keep_mode     probes only (0): 1 lists who keep would take but marks nobody, 2 marks them but sets no
+                  walker off again
+    keep_max      probes only (0 = no cap): keep marks at most this many
     lock_white_point  with DLSS 5 installed (OptiScaler.asi in the game folder), hold its white point
                   for the take at what its meter settled on for the first shot (True). Left on
                   automatic it meters every view like an auto-exposure: at Vinewood, 2026-11-22, the
@@ -132,6 +135,7 @@ class GTAVAdapter(Adapter):
         self.dlss5 = OptiScalerLive(game_dir(self.name))   # DLSS 5, if installed there
         self.white_point = None    # DLSS 5's white point held for the take, if any
         self.kept = None           # what `keep` answered when the world was first held
+        self.last_remove = None    # what `remove` last answered
         self.crowd = None          # how many of our walkers `crowd` placed, and how many found no walkable ground
         self._crowd_args = None    # the last `crowd` command, to place them again if they vanished
         self.wind = None           # the wind speed (m/s) when the world was first held
@@ -315,7 +319,11 @@ class GTAVAdapter(Adapter):
         if float(self.settings.get("keep_radius") or 0) > 0:
             # ...and no culling while it steps: the people and cars around the rig become the session's
             p = s["pos"]
-            self.kept = self.sess.cmd("keep", "%.3f %.3f %.3f %.1f" % (p[0], p[1], p[2], float(self.settings["keep_radius"])))
+            args = "%.3f %.3f %.3f %.1f" % (p[0], p[1], p[2], float(self.settings["keep_radius"]))
+            mode, cap = int(self.settings.get("keep_mode") or 0), int(self.settings.get("keep_max") or 0)
+            if mode or cap:     # probes only (redlua_fault_probe.py); a take sends the four numbers as before
+                args += " %d %d" % (mode, cap)
+            self.kept = self.sess.cmd("keep", args)
         if self.crowd:
             # our walkers set off before the hold: left to their wander in the area most stood still
             walking = int(self.sess.cmd("walk").get("walking") or 0)
@@ -466,6 +474,7 @@ class GTAVAdapter(Adapter):
         if not ids:
             return {"removed": 0, "skipped": []}
         r = self.sess.cmd("remove", " ".join(str(i) for i in ids))
+        self.last_remove = r      # with skipped_why: what made each skipped entry the game's (probes read it)
         return {"removed": int(r.get("removed", 0)), "skipped": [int(v) for v in r.get("skipped", "").split(",") if v]}
 
     def end_frozen(self):

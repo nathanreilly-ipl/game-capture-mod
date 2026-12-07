@@ -13,7 +13,14 @@ time steps of 1/30 s with an obstacle list each, end_frozen, the session ended. 
   nokeep   keep_radius 0: nobody around made the session's own at the hold;
   nofreeze no crowd, no keep, no hold: go_to and 600 frames, the session ended;
   jitoff   as base, LuaJIT's compiler off by eval as the session opens (jit.off, jit.flush): if a compiled
-           trace corrupts the heap, none here (adaptation_probe.py, 2026-12-06: 0 of 2 faulted, 2 of 4 without).
+           trace corrupts the heap, none here (adaptation_probe.py, 2026-12-06: 0 of 2 faulted, 2 of 4 without);
+  noremove as base, the start-of-take clearing lists what holds the cameras but deletes nothing;
+  keeplist   keep walks the pools and reads every entity as it does, but marks nobody the session's own;
+  keepnotask keep marks them, but sets no walker off again (no TASK_WANDER_STANDARD);
+  keepcap    keep marks at most --keep-cap (60).
+Every variant that holds the world clears the cameras after begin_frozen as a take does (capture/runner.py's
+_clear_cameras: an obstacle list over the whole rig, everything within 1 m of a camera deleted), since
+2026-12-07: the pool's faults at Pillbox were there (command 28, 2 of 3) and at keep (1 of 3).
 --fresh closes the game after every trial, so each trial is a game's first session (the pool restarts the
 game before every take since 2026-12-05).
 A gcstop trial's garbage is collected after it: a fault right at the next trial's open belongs to it.
@@ -45,11 +52,15 @@ import os
 import sys
 import time
 
+import numpy as np
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 from adapters.common import redlua  # noqa: E402
 from adapters.gtav import launch  # noqa: E402
 from adapters.gtav.adapter import GTAVEnhancedAdapter  # noqa: E402
 from capture import locations  # noqa: E402
+from capture import obstacles as obstacles_mod  # noqa: E402
+from capture import runner  # noqa: E402
 from capture import paths as capture_paths  # noqa: E402
 
 
@@ -62,12 +73,17 @@ def main(argv=None):
     ap.add_argument("--steps", type=int, default=20)
     ap.add_argument("--clock", default="12:00")
     ap.add_argument("--fresh", action="store_true", help="close the game after every trial")
+    ap.add_argument("--keep-cap", type=int, default=60, help="keepcap: how many keep marks at most")
     a = ap.parse_args(argv)
     out = os.path.join(capture_paths.OUT, "probes", "gtave_redlua", time.strftime("%Y%m%d_%H%M%S"))
     os.makedirs(out)
     take = json.load(open(os.path.join(a.take, "take.json"), encoding="utf-8"))
     shots = json.load(open(os.path.join(a.take, "shots.json"), encoding="utf-8"))
     first = shots["steps"][0]["shots"][0]
+    all_shots = [s for st in shots["steps"] for s in st["shots"]]
+    all_pos = np.array([s["pos"] for s in all_shots])
+    centre = shots["placement"]["rig_center_world"]
+    reach_m = obstacles_mod.reach(all_pos, centre) + 6.0
     loc = locations.get(a.locations, take["location"]["id"])
     variants = a.variants.split(",")
     rep = {"take": a.take, "location": loc["id"], "steps": a.steps, "trials": []}
@@ -79,7 +95,9 @@ def main(argv=None):
     for k in range(a.trials):
         variant = variants[k % len(variants)]
         ad = GTAVEnhancedAdapter({"nocrowd": {"crowd": 0}, "nokeep": {"keep_radius": 0.0},
-                                  "nofreeze": {"crowd": 0, "keep_radius": 0.0}}.get(variant))
+                                  "nofreeze": {"crowd": 0, "keep_radius": 0.0},
+                                  "keeplist": {"keep_mode": 1}, "keepnotask": {"keep_mode": 2},
+                                  "keepcap": {"keep_max": a.keep_cap}}.get(variant))
         row = {"trial": k + 1, "variant": variant, "memory_kb": {}}
         t_open, phase = None, "start"
 
@@ -125,6 +143,24 @@ def main(argv=None):
             phase = "begin_frozen"
             ad.begin_frozen(first)
             mem("held")
+            if ad.kept:
+                row["kept"] = {k: ad.kept[k] for k in ("kept", "kept_people", "kept_vehicles", "listed") if k in ad.kept}
+            phase = "clear"
+            if variant == "noremove":
+                obs = ad.obstacles(centre, reach_m)
+                row["cleared"] = {"near": len(obs), "hits": len(obstacles_mod.hits(obs, all_pos, 1.0)), "removed": 0}
+            else:
+                rec = {}
+                try:
+                    runner._clear_cameras(ad, all_pos, centre, reach_m, 0.15, print, rec, 1.0, all_shots,
+                                          float(getattr(ad, "obstacle_front_m", 0) or 0))
+                except runner.Retake as e:
+                    rec["retake"] = str(e)
+                c = rec.get("cleared") or {}
+                row["cleared"] = {"near": c.get("near"), "hits": len(c.get("in_cameras", [])), "removed": c.get("removed"),
+                                  "skipped": c.get("skipped"), "retake": rec.get("retake"),
+                                  "skipped_why": (getattr(ad, "last_remove", None) or {}).get("skipped_why")}
+            mem("cleared")
             phase = "steps"
             for _ in range(a.steps):
                 ad.advance(1 / 30)

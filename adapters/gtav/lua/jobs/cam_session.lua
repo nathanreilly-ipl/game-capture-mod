@@ -447,22 +447,27 @@ return function(ctx)
 		end
 	end
 	function handlers.remove(args)
-		local removed, skipped, moved_away = 0, {}, 0
+		local removed, skipped, moved_away, skipped_why = 0, {}, 0, {}
 		for _, n in ipairs(numbers(args)) do
 			local item = listed[n]
 			if item then
 				local group, seen = {}, {}
 				linked(item.e, item.kind == 'vehicle' and 'vehicle' or 'ped', group, seen)
 				local owned = false
-				for _, g in ipairs(group) do
+				local why = {}
+				for gi, g in ipairs(group) do
 					local e = g.e
-					if e == ped or select(2, ctx.try('PED', 'IS_PED_A_PLAYER', e))
-						or (select(2, ctx.try('ENTITY', 'IS_ENTITY_A_MISSION_ENTITY', e)) and not spawned[handle_of(e, g.kind)]) then
+					if e == ped or select(2, ctx.try('PED', 'IS_PED_A_PLAYER', e)) then
 						owned = true
+						why[#why + 1] = gi .. ' player'
+					elseif select(2, ctx.try('ENTITY', 'IS_ENTITY_A_MISSION_ENTITY', e)) and not spawned[handle_of(e, g.kind)] then
+						owned = true
+						why[#why + 1] = gi .. ' ' .. g.kind .. ' ' .. handle_of(e, g.kind) .. ' as ' .. tostring(e)
 					end
 				end
 				if owned then
 					skipped[#skipped + 1] = tostring(n)
+					skipped_why[#skipped_why + 1] = n .. ': ' .. table.concat(why, '; ')
 				else
 					for _, g in ipairs(group) do
 						-- the value-typed handle, not a pool slot (see handle_of)
@@ -488,7 +493,8 @@ return function(ctx)
 				end
 			end
 		end
-		return { 'removed=' .. removed, 'moved_away=' .. moved_away, 'skipped=' .. table.concat(skipped, ',') }
+		return { 'removed=' .. removed, 'moved_away=' .. moved_away, 'skipped=' .. table.concat(skipped, ','),
+			'skipped_why=' .. table.concat(skipped_why, ' | ') }
 	end
 
 	-- raycast [flags] [per_tick]: line probes for the scene around a location. Reads rays_in.txt in
@@ -669,11 +675,16 @@ return function(ctx)
 	-- (Vinewood, 2026-11-23, tools/hold_step_check.py), which showed as people vanishing in the
 	-- background of 30-clip-frame takes. They are given back to the game when the session ends, like
 	-- the crowd; obstacles and remove treat them as the session's own (they may be deleted).
+	-- Two more numbers for probes only (adapters/gtav/probes/redlua_fault_probe.py; a take sends four):
+	-- a mode, 1 = read every entity as below but mark nobody (answer listed=), 2 = mark but set no walker
+	-- off; and a cap, at most this many marked (0 = none).
 	function handlers.keep(args)
 		local a = numbers(args)
 		local r2 = (a[4] or 150) ^ 2
+		local mode, cap = math.floor(a[5] or 0), math.floor(a[6] or 0)
+		local list_only, no_task = mode % 2 == 1, math.floor(mode / 2) % 2 == 1
 		ent_pool = ent_pool or native.new('Entity', 2048)
-		local n, peds_n, vehicles_n = 0, 0, 0
+		local n, peds_n, vehicles_n, listed_n = 0, 0, 0, 0
 		for _, kind in ipairs({ 'peds', 'vehicles' }) do
 			local count = kind == 'peds' and native.allpeds(ent_pool) or native.allvehicles(ent_pool)
 			for i = 0, count - 1 do
@@ -689,8 +700,11 @@ return function(ctx)
 							-- whole clip (QC round 3, gtave-025); sitting or standing people are left as they are
 							local walking = kind == 'peds' and (select(2, ctx.try('ENTITY', 'GET_ENTITY_SPEED', e)) or 0) > 0.5
 								and not select(2, ctx.try('PED', 'IS_PED_IN_ANY_VEHICLE', e, false))
-							if ctx.try('ENTITY', 'SET_ENTITY_AS_MISSION_ENTITY', v, true, true) then
-								if walking then
+							listed_n = listed_n + 1
+							if list_only or (cap > 0 and n >= cap) then
+								-- probes: read as a take does, marked by no one
+							elseif ctx.try('ENTITY', 'SET_ENTITY_AS_MISSION_ENTITY', v, true, true) then
+								if walking and not no_task then
 									ctx.try('TASK', 'TASK_WANDER_STANDARD', v, 10.0, 10)
 								end
 								spawned[h] = v
@@ -703,7 +717,7 @@ return function(ctx)
 				end
 			end
 		end
-		return { 'kept=' .. n, 'kept_people=' .. peds_n, 'kept_vehicles=' .. vehicles_n }
+		return { 'kept=' .. n, 'kept_people=' .. peds_n, 'kept_vehicles=' .. vehicles_n, 'listed=' .. listed_n }
 	end
 
 	-- wind [speed]: the wind speed now (m/s); with a speed, set it first (the game's own weather
