@@ -310,7 +310,10 @@ Not prevented by engine options Rendering UseSkinningLOD false, Animation MaxAng
 (game: 0) and Rendering RoughCullingRejectionRange 1000 (game: 60) together, nor (less clearly) by AI LODUpdatePeriod
 0.01 (game: 1 s). Far people's full
 meshes cannot be forced: switched on, the game switches them off again within a frame (and a proxy switched off
-stays off: the person vanishes). Cause not found; cyberpunk-093 open.
+stays off: the person vanishes). The two drop-outs at step 1 came right after the probe's first meshes-off/on cycle and
+may be the probe's own doing (a visit without it, --no-toggle, showed no clear pop by eye: not settled); pop-ins after
+the 6th step came in three visits and in the round-17 take, which takes no meshes off. Cause not found; cyberpunk-093
+open.
 
 HUD: the UI's "Empty" game context removes all of it (minimap, quest tracker, calls, hints).
 
