@@ -655,6 +655,16 @@ foreground during a take (a lost focus is detected and recovered, see Per-shot c
   walkers sent off again (made its own, a walker stops); none gone or new at the three places, as
   many people moving as before (adapter setting `population`, `probes/keep_probe.py`,
   VISUAL_CHECKS E2).
+- **More people and moving things** (since 2026-12-07; Nathan: the first captures were sparse in
+  moving things). Right before the world is held the session adds walkers, riders and wagons of the
+  place's own kinds (the models of the ambient people within 150 m who walk, ride or drive there):
+  10 walkers start 8-20 m out on the walkable mesh and walk across the place, 3 riders and a wagon
+  on the nearest road nodes (adapter settings `crowd_*`, session command `crowd`,
+  `probes/crowd_probe.py`). People within 30 m about 27 s later: Valentine main street 37 against
+  14 without, Saint Denis saloon street 37 against 26; a 30-clip-frame take at Saint Denis
+  (replayed): within 20 m of the rig 3 -> 14, no retake. `remove` deletes a wagon with its team and
+  counts what is gone (a Saint Denis vehicle whose mission flag does not take stays, and the take
+  retakes if a camera is inside it).
 - **Ped heights.** A ped set to height z reads back at z + 1 (its origin is about 1 m above
   its feet), and the ground probe hits the player's own collision; the teleport probes with
   collision off and sets the ground height itself, so a held player stands on the ground.

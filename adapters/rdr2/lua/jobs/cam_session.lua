@@ -267,7 +267,9 @@ return function(ctx)
 
 	-- remove n n ...: delete listed obstacles with what belongs to them (rider and mount, vehicle
 	-- occupants and draft horses). Entities a game script owns (mission entities) are never
-	-- deleted; answer lines removed=<count>, skipped=<n,n,...> (the listed numbers kept).
+	-- deleted; answer lines removed=<count of entities gone>, skipped=<n,n,...> (the listed numbers
+	-- kept: a game script's, the player's, or something still there after DELETE_ENTITY), why<n>=...
+	-- (A deleted vehicle is still listed by the pool for a frame: look again after a few frames.)
 	local function linked(e, kind, acc, seen)
 		if not e or seen[tostring(e)] then
 			return
@@ -308,16 +310,24 @@ return function(ctx)
 				local group, seen = {}, {}
 				linked(item.e, item.kind == 'vehicle' and 'vehicle' or 'ped', group, seen)
 				local owned, reasons = false, {}
+				-- a group whose vehicle the session keeps is the session's own, the team the game harnessed to it
+				-- included (mission entities of ours, not kept: a crowd wagon's horses, Saint Denis 2026-12-07);
+				-- keep never takes a vehicle a game script owns
+				local ours = false
 				for _, e in ipairs(group) do
-					if select(2, ctx.try('ENTITY', 'IS_ENTITY_A_MISSION_ENTITY', e)) and e ~= ped and not is_kept(e) then
+					if select(2, ctx.try('ENTITY', 'IS_ENTITY_A_VEHICLE', e)) and is_kept(e) then ours = true end
+				end
+				for _, e in ipairs(group) do
+					if not ours and select(2, ctx.try('ENTITY', 'IS_ENTITY_A_MISSION_ENTITY', e)) and e ~= ped and not is_kept(e) then
 						owned = true
 						local _, v = ctx.try('ENTITY', 'GET_PED_INDEX_FROM_ENTITY_INDEX', e)
 						reasons[#reasons + 1] = 'script:' .. tostring(e) .. '/' .. tostring(v)
 					end
 				end
 				-- never the player, and never a group containing a script-owned entity
+				-- (asked of people only: GTA V's IS_PED_A_PLAYER answered yes for a car, 2026-12-07)
 				for _, e in ipairs(group) do
-					if select(2, ctx.try('PED', 'IS_PED_A_PLAYER', e)) then
+					if select(2, ctx.try('ENTITY', 'IS_ENTITY_A_PED', e)) and select(2, ctx.try('PED', 'IS_PED_A_PLAYER', e)) then
 						owned = true
 						reasons[#reasons + 1] = 'player:' .. tostring(e)
 					end
@@ -326,16 +336,30 @@ return function(ctx)
 					skipped[#skipped + 1] = tostring(n)
 					why[#why + 1] = string.format('why%d=%d in group: %s', n, #group, table.concat(reasons, ' '))
 				else
+					-- counted only when it is gone: a vehicle whose SET_ENTITY_AS_MISSION_ENTITY does not take
+					-- stays (Saint Denis, 2026-12-07); then the group is skipped (`left:`), so a camera inside it
+					-- retakes instead of going on
+					local left = {}
 					for _, e in ipairs(group) do
 						local was_kept, key = is_kept(e)
-						if was_kept then
-							kept[key] = nil   -- deleted: nothing to give back
-						end
 						ctx.try('ENTITY', 'SET_ENTITY_AS_MISSION_ENTITY', e, true, true)
 						local ref = native.new('Entity', 1)
 						ref[0] = e
 						ctx.try('ENTITY', 'DELETE_ENTITY', ref)
-						removed = removed + 1
+						if select(2, ctx.try('ENTITY', 'DOES_ENTITY_EXIST', e)) then
+							local _, m = ctx.try('ENTITY', 'GET_ENTITY_MODEL', e)
+							local _, mi = ctx.try('ENTITY', 'IS_ENTITY_A_MISSION_ENTITY', e)
+							left[#left + 1] = string.format('left:%s/%s/mission=%s', tostring(e), tostring(m), tostring(mi))
+						else
+							if was_kept then
+								kept[key] = nil   -- deleted: nothing to give back
+							end
+							removed = removed + 1
+						end
+					end
+					if #left > 0 then
+						skipped[#skipped + 1] = tostring(n)
+						why[#why + 1] = string.format('why%d=%d in group: %s', n, #group, table.concat(left, ' '))
 					end
 				end
 			end
@@ -583,6 +607,196 @@ return function(ctx)
 		local o = native.new('Hash', 1)
 		o[0] = v
 		return o
+	end
+
+	-- crowd x y z radius walkers riders wagons [sample_radius]: more of what moves in this place, of the
+	-- kinds the place has: the models are taken from the ambient people within sample_radius (150 m) who
+	-- walk, ride or drive a wagon, never chosen by us (Nathan, 2026-12-07: the first 15 captures were
+	-- sparse in moving things; add people and moving things within plausibility). Walkers are placed on the
+	-- walkable navigation mesh 0.4 radius to radius from (x, y), 2 m apart, and walk across the place to a
+	-- point on the mesh on the far side (then stand); riders on their horses on road nodes within 2.5 radius,
+	-- and wander; wagons with their draft animals on the nearest road nodes, driven on. All of them become
+	-- the session's own like `keep`'s (obstacles and remove may delete them, a wagon with its team; given
+	-- back at the session's end). Answer lines crowd_walkers, crowd_riders, crowd_wagons (placed),
+	-- kinds=<walker rider wagon models found>, off_mesh (spots not found), crossing (walkers sent across).
+	local crowd_pool = nil
+	local function own(e)
+		kept[tostring(e)] = e
+		kept_n = kept_n + 1
+	end
+	local function load_model(m)
+		ctx.try('STREAMING', 'REQUEST_MODEL', hash_arg(m), false)
+		for _ = 1, 120 do
+			if select(2, ctx.try('STREAMING', 'HAS_MODEL_LOADED', hash_arg(m))) then return true end
+			ctx.wait(1)
+		end
+		return false
+	end
+	local function new_ped(m, x, y, z, heading)
+		local ok, p = ctx.try('PED', 'CREATE_PED', hash_arg(m), x, y, z, heading, false, false, false, false)
+		if not ok or not p then return nil end
+		-- without an outfit an RDR2 person or horse is drawn as nothing
+		ctx.try('PED', '_SET_RANDOM_OUTFIT_VARIATION', p, true)
+		own(p)
+		return p
+	end
+	function handlers.crowd(args)
+		local a = numbers(args)
+		local x, y, z, r = a[1], a[2], a[3], a[4] or 20
+		local n_walk, n_ride, n_wagon = math.floor(a[5] or 0), math.floor(a[6] or 0), math.floor(a[7] or 0)
+		local s2 = (a[8] or 150) ^ 2
+		crowd_pool = crowd_pool or native.new('Entity', 2048)
+		local walkers, riders, wagons = {}, {}, {}
+		local count = native.allpeds(crowd_pool)
+		for i = 0, count - 1 do
+			local okv, e = ctx.try('ENTITY', 'GET_PED_INDEX_FROM_ENTITY_INDEX', crowd_pool[i])
+			if okv and e and e ~= ped and not select(2, ctx.try('PED', 'IS_PED_A_PLAYER', e))
+				and select(2, ctx.try('PED', 'IS_PED_HUMAN', e)) then
+				local okp, q = ctx.try('ENTITY', 'GET_ENTITY_COORDS', e, true, true)
+				local okm, m = ctx.try('ENTITY', 'GET_ENTITY_MODEL', e)
+				if okp and q and okm and m and (q.x - x) ^ 2 + (q.y - y) ^ 2 + (q.z - z) ^ 2 <= s2
+					and (kept[tostring(e)] or not select(2, ctx.try('ENTITY', 'IS_ENTITY_A_MISSION_ENTITY', e))) then
+					if select(2, ctx.try('PED', 'IS_PED_ON_MOUNT', e)) then
+						local okh, horse = ctx.try('PED', 'GET_MOUNT', e)
+						local okhm, hm = false, nil
+						if okh and horse then okhm, hm = ctx.try('ENTITY', 'GET_ENTITY_MODEL', horse) end
+						if okhm and hm then riders[#riders + 1] = { m, hm } end
+					elseif select(2, ctx.try('PED', 'IS_PED_IN_ANY_VEHICLE', e, false)) then
+						local okw, veh = ctx.try('PED', 'GET_VEHICLE_PED_IS_IN', e, false)
+						local okd, driver = false, nil
+						if okw and veh then okd, driver = ctx.try('VEHICLE', 'GET_PED_IN_VEHICLE_SEAT', veh, -1) end
+						if okd and driver and tostring(driver) == tostring(e) then
+							local okwm, wm = ctx.try('ENTITY', 'GET_ENTITY_MODEL', veh)
+							if okwm and wm and select(2, ctx.try('VEHICLE', '_IS_THIS_MODEL_A_DRAFT_VEHICLE', hash_arg(wm))) then
+								wagons[#wagons + 1] = { wm, m }
+							end
+						end
+					elseif (select(2, ctx.try('ENTITY', 'GET_ENTITY_SPEED', e)) or 0) > 0.5 then
+						walkers[#walkers + 1] = m
+					end
+				end
+			end
+		end
+		local gz, safe = native.new('float', 1), native.new('Vector3', 1)
+		local placed, off = {}, 0
+		-- a spot on the walkable mesh, 3 m to radius out, 2 m from every spot used so far
+		local function spot(i, n, rmin, rmax)
+			for try = 1, 6 do
+				local ang = 2 * math.pi * (i + math.random()) / math.max(n, 1) + (try - 1) * 0.9
+				local d = rmin + (rmax - rmin) * math.random()
+				local px, py, pz = x + d * math.cos(ang), y + d * math.sin(ang), z
+				if ctx.call('MISC', 'GET_GROUND_Z_FOR_3D_COORD', px, py, z + 3.0, gz, false) then pz = gz[0] end
+				-- onGround false: with true RDR2 finds nothing (Saint Denis, 2026-12-07); the point comes back at
+				-- a person's centre height, about 0.75 m above the ground
+				local oks, found = ctx.try('PATHFIND', 'GET_SAFE_COORD_FOR_PED', px, py, pz + 1.0, false, safe, 8)
+				if oks and found and ((safe[0].x - x) ^ 2 + (safe[0].y - y) ^ 2) <= rmax * rmax and math.abs(safe[0].z - z) < 6.0 then
+					local clear = true
+					for _, q in ipairs(placed) do
+						if (q[1] - safe[0].x) ^ 2 + (q[2] - safe[0].y) ^ 2 < 4.0 then clear = false end
+					end
+					if clear then
+						placed[#placed + 1] = { safe[0].x, safe[0].y }
+						return safe[0].x, safe[0].y, safe[0].z, math.deg(ang) + 90.0
+					end
+				end
+			end
+			off = off + 1
+		end
+		local made_walk, made_ride, made_wagon, crossing = 0, 0, 0, 0
+		local far = native.new('Vector3', 1)
+		if #walkers > 0 then
+			for i = 1, n_walk do
+				local m = walkers[math.random(#walkers)]
+				local sx, sy, sz, h = spot(i, n_walk, 0.4 * r, r)
+				if sx and load_model(m) then
+					-- across the place, to a point on the walkable mesh on the far side: wandering, they had left
+					-- by the time the world was held (Valentine main street, 2026-12-07: +18 people within 30 m
+					-- 20 s after, +6 40 s after)
+					local tx, ty, tz
+					local ang = math.atan2(sy - y, sx - x) + math.pi + (math.random() - 0.5)
+					local d = r * (0.4 + 0.6 * math.random())
+					local px, py, pz = x + d * math.cos(ang), y + d * math.sin(ang), z
+					if ctx.call('MISC', 'GET_GROUND_Z_FOR_3D_COORD', px, py, z + 3.0, gz, false) then pz = gz[0] end
+					local okt, ft = ctx.try('PATHFIND', 'GET_SAFE_COORD_FOR_PED', px, py, pz + 1.0, false, far, 8)
+					if okt and ft and math.abs(far[0].z - z) < 6.0 then
+						tx, ty, tz = far[0].x, far[0].y, far[0].z
+						h = math.deg(math.atan2(-(tx - sx), ty - sy))
+					end
+					local p = new_ped(m, sx, sy, sz, h)
+					if p then
+						if tx then
+							ctx.try('TASK', 'TASK_FOLLOW_NAV_MESH_TO_COORD', p, tx, ty, tz, 1.0, -1, 1.0, 0, 40000.0)
+							crossing = crossing + 1
+						else
+							ctx.try('TASK', 'TASK_WANDER_STANDARD', p, 10.0, 10)
+						end
+						ctx.try('PED', 'SET_PED_KEEP_TASK', p, true)
+						made_walk = made_walk + 1
+					end
+				end
+				ctx.wait(1)
+			end
+		end
+		-- a road node near a point on the circle around (x, y), facing along the road; nodes already used skipped
+		local node, heading = native.new('Vector3', 1), native.new('float', 1)
+		local used = {}
+		local function road(i, n, rr)
+			for try = 1, 4 do
+				local ang = 2 * math.pi * (i + math.random()) / math.max(n, 1) + (try - 1) * 1.3
+				local okn, found = ctx.try('PATHFIND', 'GET_CLOSEST_VEHICLE_NODE_WITH_HEADING', x + rr * math.cos(ang),
+					y + rr * math.sin(ang), z, node, heading, 1, 3.0, 0)
+				if okn and found and ((node[0].x - x) ^ 2 + (node[0].y - y) ^ 2) <= (2.5 * r) ^ 2 then
+					local key = string.format('%.0f %.0f', node[0].x, node[0].y)
+					if not used[key] then
+						used[key] = true
+						return node[0].x, node[0].y, node[0].z, heading[0]
+					end
+				end
+			end
+			off = off + 1
+		end
+		if #riders > 0 then
+			for i = 1, n_ride do
+				local pair = riders[math.random(#riders)]
+				-- on the road: placed on the walkable mesh a horse stood reared against a porch for good
+				-- (Valentine main street, 2026-12-07)
+				local sx, sy, sz, h = road(i, n_ride, r)
+				if sx and load_model(pair[1]) and load_model(pair[2]) then
+					local horse = new_ped(pair[2], sx, sy, sz + 0.3, h)
+					local rider = horse and new_ped(pair[1], sx, sy, sz + 1.5, h)
+					if rider then
+						ctx.try('PED', 'SET_PED_ONTO_MOUNT', rider, horse, -1, true)
+						ctx.try('TASK', 'TASK_WANDER_STANDARD', rider, 10.0, 10)
+						ctx.try('PED', 'SET_PED_KEEP_TASK', rider, true)
+						made_ride = made_ride + 1
+					end
+				end
+				ctx.wait(1)
+			end
+		end
+		if #wagons > 0 then
+			for i = 1, n_wagon do
+				local pair = wagons[math.random(#wagons)]
+				local wx, wy, wz, wh = road(i + n_ride, n_wagon + n_ride, r)
+				if wx and load_model(pair[1]) and load_model(pair[2]) then
+					local okv, veh = ctx.try('VEHICLE', 'CREATE_VEHICLE', hash_arg(pair[1]), wx, wy, wz + 0.5, wh, false, false, false, false)
+					if okv and veh then
+						own(veh)
+						local okd, driver = ctx.try('PED', 'CREATE_PED_INSIDE_VEHICLE', veh, hash_arg(pair[2]), -1, false, false, false)
+						if okd and driver then
+							ctx.try('PED', '_SET_RANDOM_OUTFIT_VARIATION', driver, true)
+							own(driver)
+							ctx.try('TASK', 'TASK_VEHICLE_DRIVE_WANDER', driver, veh, 3.0, 0)
+							ctx.try('PED', 'SET_PED_KEEP_TASK', driver, true)
+							made_wagon = made_wagon + 1
+						end
+					end
+				end
+				ctx.wait(1)
+			end
+		end
+		return { 'crowd_walkers=' .. made_walk, 'crowd_riders=' .. made_ride, 'crowd_wagons=' .. made_wagon,
+			string.format('kinds=%d %d %d', #walkers, #riders, #wagons), 'off_mesh=' .. off, 'crossing=' .. crossing }
 	end
 
 	local function weather_state()

@@ -221,8 +221,20 @@ GTA V Enhanced (fixed cameras before: roughness 0.21-0.90, Vinewood 0.8-1.1% of 
   one object per handle number; it errs on the safe side (the take retakes instead). GTA V had the same and it
   was not safe there (2026-12-07): every car with a driver within 1 m of a camera was skipped as the player's,
   so the take either retook or, the car 0.4-1 m out, went through with it filling a fifth of the ring (the
-  pool's Mission Row wholesale retake 2); its `remove` asks people only since. RDR2's still asks every
-  member (its groups do not carry the kind): to do, with IS_ENTITY_A_PED first.
+  pool's Mission Row wholesale retake 2); its `remove` asks people only since. RDR2's asks people only
+  too since 2026-12-07 (IS_ENTITY_A_PED first; checked live at Saint Denis: 6 of 7 vehicles near deleted
+  with their drivers and teams, crowd wagons included), counts only what is gone afterwards, and skips a
+  group with something left (a vehicle there whose SET_ENTITY_AS_MISSION_ENTITY does not take, model
+  3658820774, 2 m above the street: `why<n>=... left:`) so that a camera inside it retakes.
+- [x] **RDR2 captures sparse in moving things** (Nathan, 2026-12-07: "might be worth it to mod the game to
+  insert NPCs and other dynamic parts into the scene if possible, within plausibility"). Session command
+  `crowd` from `prepare_take`: walkers across the place, riders and a wagon, of the place's own kinds
+  (adapter settings `crowd_*`; numbers in the adapter's docstring). Open: (1) the retake rate with walkers
+  passing through the rig (a camera inside one before two thirds of a take retakes); if it is high, navmesh
+  blocking objects at the cameras near the ground (ADD_NAVMESH_BLOCKING_OBJECT) so that people walk around
+  them as around a camera operator. (2) Walkers stand once across; a take holds the world about 10-15 s
+  after they start, so most still walk, but a long pre-roll would find them standing. (3) The pool gets it
+  with the merge of master (Nathan's call); its first takes with it go through capture QC as usual.
 - [ ] **RDR2's obstacle list loses people in some sessions** (VISUAL_CHECKS E2, 2026-12-05). RedLua's
   `allpeds` at times returns a block of the pool twice and leaves others out, the total right (park path
   take: 1629 duplicates in 6901 entries, every clip frame; counts 71/59/69 at clip frames 19-21 while the

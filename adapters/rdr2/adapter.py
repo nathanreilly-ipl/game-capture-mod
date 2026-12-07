@@ -47,6 +47,23 @@ Settings (job settings "adapter"):
     park_height   metres to park the hidden player above the location during a take (10; 0 =
                   stay at the spot). Measured 2026-11-20: 200 m costs no render detail; in Rhodes
                   10, 30 and 200 m did not change the number of people near the spot
+    crowd_walkers, crowd_riders, crowd_wagons  how many people on foot, riders and wagons of the place's own
+                  kinds the session adds right before a take holds the world (prepare_take; session command
+                  crowd, 10/3/1). Nathan, 2026-12-07: the first 15 captures were sparse in moving things. The
+                  models are those of the ambient people within 150 m who walk, ride or drive a wagon there,
+                  none where the place has none (no riders on the Bayou Nwa street). Walkers start on the
+                  walkable mesh 8-20 m out (crowd_radius 20) and walk across the place to the far side; riders
+                  and wagons on the nearest road nodes, riding and driving on; all the session's own, as
+                  keep's, the player invisible and ignored first. crowd_settle_s (6): seconds the world runs
+                  before the take goes on. Measured 2026-12-07 (probes/crowd_probe.py, people within 15/30 m
+                  right after the teleport, then 12 and 27 s after crowd): Valentine main street 2/4 -> 19/29
+                  -> 17/37, Saint Denis saloon street 0/4 -> 15/43 -> 11/37; with the crowd off 20 and 40 s
+                  after the teleport 7/12 and 8/14, 1/25 and 4/26. Wandering instead of crossing, the gain had
+                  fallen to +6 and +3 within 30 m 40 s after (they had left). A 30-clip-frame take replayed at
+                  Saint Denis Bayou Nwa (tools/replay_take.py, 89 shots): people within 10/20/40 m of the rig
+                  centre 0/3/16 -> 5/14/25, no retake. Walkers pass through the rig, so a camera can end up
+                  inside one (a retake before two thirds of the take): the retake rate is to watch (BACKLOG).
+                  The sheets show them walking in both directions, riders on the street, a mule cart driving
     population    what holds the game's population while a take steps. keep (the default): the
                   density multipliers at 0 on every frame the world runs, everyone within keep_radius
                   (150 m) of the first camera the session's own (mission entities, given back at the
@@ -106,7 +123,8 @@ A = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]])
 
 DEFAULTS = {"settle": 40, "step_scale": 0.03, "first_settle": 90, "clock_ms_per_minute": 60000, "clock_settle": 240, "park_height": 10.0,
             "lock_white_point": True, "weather": "HIGHPRESSURE", "step_view": "first", "population": "keep",
-            "keep_radius": 150.0}
+            "keep_radius": 150.0, "crowd_walkers": 10, "crowd_riders": 3, "crowd_wagons": 1, "crowd_radius": 20.0,
+            "crowd_settle_s": 6.0}
 
 
 def _rz(deg):
@@ -168,6 +186,8 @@ class RDR2Adapter(Adapter):
         self.white_point = None    # DLSS 5's white point held for the take, if any
         self.kept = None           # what `keep` answered when the world was first held
         self.population_held = None   # the population setting in force for the take (density, keep)
+        self.crowd = None             # what `crowd` placed before the take held the world (crowd_walkers)
+        self.crowd_at = None          # where go_to went last: the crowd's centre
 
     # --- lifecycle -------------------------------------------------------------------------
     def _running(self):
@@ -227,6 +247,8 @@ class RDR2Adapter(Adapter):
             out["clock_ms_per_game_minute"] = int(self.settings["clock_ms_per_minute"])
         if getattr(self, "weather", None):
             out["weather"] = self.weather
+        if getattr(self, "crowd", None):
+            out["crowd"] = self.crowd
         if self.population_held:
             out["population"] = {"held": self.population_held}
             if self.kept:
@@ -284,6 +306,28 @@ class RDR2Adapter(Adapter):
         # (2026-11-30), and the corner probe's runs split by weather (BACKLOG)
         if self.settings.get("weather") and self.settings["weather"] != "free":
             self.weather = self.set_weather(self.settings["weather"])
+        self.crowd, self.crowd_at = None, list(position)
+
+    def prepare_take(self, shots):
+        """Right before the take holds the world: more of what moves at the place (crowd_walkers), sent here
+        and not in go_to so that they are still near when it is held, and scouting previews stay as they are."""
+        self.crowd = None
+        counts = [int(self.settings.get(k) or 0) for k in ("crowd_walkers", "crowd_riders", "crowd_wagons")]
+        if not any(counts) or not getattr(self, "crowd_at", None):
+            return
+        p = self.crowd_at
+        # nobody new may notice the player standing there: invisible and ignored now, parked by hide_subject next
+        self.sess.cmd("player_visible", 0)
+        self.sess.cmd("ghost", 1)
+        r = self.sess.cmd("crowd", "%.3f %.3f %.3f %.1f %d %d %d" % (
+            p[0], p[1], p[2], float(self.settings.get("crowd_radius") or 20), *counts), timeout=120)
+        self.crowd = {"asked": counts, "placed": [int(r.get(k) or 0) for k in ("crowd_walkers", "crowd_riders", "crowd_wagons")],
+                      "kinds_found": [int(v) for v in (r.get("kinds") or "0 0 0").split()],
+                      "off_mesh": int(r.get("off_mesh") or 0), "crossing": int(r.get("crossing") or 0),
+                      "radius_m": float(self.settings.get("crowd_radius") or 20),
+                      "settle_s": float(self.settings.get("crowd_settle_s") or 0)}
+        time.sleep(float(self.settings.get("crowd_settle_s") or 0))
+
     def publish_locations(self, locations):
         """Writes the saved locations and the zone name table where the in-game scout overlay
         (lua/scout_overlay.lua) reads them."""
