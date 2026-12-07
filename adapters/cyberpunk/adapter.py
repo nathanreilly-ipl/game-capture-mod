@@ -416,7 +416,10 @@ Settings (job settings "adapter"):
                     over five captures one step apart; 157.3/156.6/157.8 in three captures of one instant, so views of
                     a clip frame agree). Not the projector dome (holographic_projector_a off: unchanged). Chunk 1 off
                     leaves the bar's dark slot (57.2-57.5 over five captures and five steps); chunks 0, 2-5 off one at a time
-                    left the bar lit
+                    left the bar lit. A replay of round 18's Cherry clip with it (probes/replay_take.py, 30 clip frames, chunks_cut 1):
+                    the bar's pixels in camera 00 G 102.3-211.8 (largest step 65.6) -> 33.6-34.7 (0.74); the terminal
+                    in camera 00 has no pixel varying over 12 across the clip (0.073% before); camera 00 roughness
+                    0.493 -> 0.479 (tools/temporal_flicker.py)
     lock_white_point    with DLSS 5 installed (`capture install cyberpunk --optiscaler`), hold its white
                     point for the take at what its meter settled on for the first shot (True). Left
                     on Automatic it meters every view, as an auto-exposure would: 1.10x to 2.00x

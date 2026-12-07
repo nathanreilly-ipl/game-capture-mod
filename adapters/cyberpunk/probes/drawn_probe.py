@@ -213,6 +213,7 @@ def main(argv):
         ad.set_clock(tk["settings"].get("clock") or "12:00")
         ad.prepare_take(shots)
         ad.hide_subject(True)
+        print("chunks_cut", getattr(ad, "chunks_cut", None), flush=True)
         ad.begin_frozen(shot)
         for o in a.opt:
             name, value = o.split("=", 1)
