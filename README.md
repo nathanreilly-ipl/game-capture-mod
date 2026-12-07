@@ -894,8 +894,11 @@ a 32-camera moving sample at Vinewood (960 shots, 30 steps) passed QC. What diff
   clip frame 4 on without it, 1.0000-1.0001 (every camera within 0.15%) with it. In the pool, measured
   per camera against its own median (`tools/camera_brightness.py`): without the lock 1.3-24.6% of the
   fixed cameras' shots were more than 2% off (worst 6.4-16.7%; arcade walk, Vespucci Beach park,
-  Vinewood); the first take with it, Vespucci sidewalk corner (2026-12-06, 120 clip frames, 20,980
-  shots in 574 minutes, three long sweeps), 0.0% (worst 1.9%), no one-shot blips.
+  Vinewood); the first three takes with it (Vespucci sidewalk corner, Textile City sidewalk, Pillbox
+  intersection corner, 2026-12-06/07, 120 clip frames, 20,980 shots in about 9.5 hours each, three long
+  sweeps), 0.0-0.1% (worst 0.7-2.2%), no one-shot blips. The lock finds its settings by their names'
+  hashes, which once also matched 190 pointer halves and left a take unlocked (2026-12-07); it now takes
+  the hits lying closest together (`eyelock.py`).
 - **Speed.** About 158 frames/s at 2560x1440 with ray tracing at the Alamo Sea, 94 in Vinewood with
   DLSS 5; 0.30 s per shot, 0.53 s with a moving crowd.
 - **Freeze**: the same minimum step, found the same way (a different address). Find it before

@@ -245,10 +245,12 @@ visual settings table and their two live copies): the same take held 1.0000-1.00
 it within 0.2% of clip frame 1 while 44 of its 126 cameras dipped 2-6% at clip frames 1-2, 53 and 104, after
 each sweep. Measured per camera against its own median (`tools/camera_brightness.py`), the pool's takes without
 the lock had 1.3% of their fixed-camera shots more than 2% off (arcade walk, worst 6.4%), 7.6% (Vespucci Beach
-park, worst 7.5%, all 126 cameras after each sweep) and 24.6% (Vinewood, worst 16.7%); the first pool take with
-it, Vespucci sidewalk corner (2026-12-06, 120 clip frames, 20,980 shots over 574 minutes, three long sweeps,
-`eye_lock` held at 9 places), 0.0% of 15,120 (worst 1.9%, far_freecam_11 at clip frame 119), the median over
-cameras 0.9985-1.0000 of clip frame 1, no one-shot blips of 2 levels. Check a GTA V take:
+park, worst 7.5%, all 126 cameras after each sweep) and 24.6% (Vinewood, worst 16.7%); the first three pool
+takes with it (2026-12-06/07, 120 clip frames, 20,980 shots over about 9.5 hours each, three long sweeps,
+`eye_lock` held at 9 places), of 15,120 shots each: Vespucci sidewalk corner 0.0% (worst 1.9%, far_freecam_11 at
+clip frame 119; the median over cameras 0.9985-1.0000 of clip frame 1), Textile City sidewalk 0.1% (worst 2.2%:
+one or two far cameras in clip frames 113-120, something passing, not the eye), Pillbox intersection corner 0.0%
+(worst 0.7%); no one-shot blips of 2 levels in any. Check a GTA V take:
 `tools/camera_brightness.py <take>` (`off_share` about 0, no clip frames with many cameras off after the sweep
 frames); `eye_lock` with `held` true in the take's render settings (it logs "eye_lock: not held" when it fails).
 
