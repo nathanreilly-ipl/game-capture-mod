@@ -1191,6 +1191,44 @@ return function(ctx)
 		return ASYNC
 	end
 
+	-- pool_cut radius metres [snap]: crowd characters (non-quest) within radius of the player that moved more than
+	-- metres since the last call are taken out of the world (as remove does); then every one's position is noted for
+	-- the next call ('snap' only notes). For the crowd system's out-of-sight people: with the views changing at every
+	-- step (a take's cameras in turn), about eight of them at Kabuki 37-61 m from camera 16 swap places with each other
+	-- at every 1/30 s step, the same entity 8-30 m away the next step, each place behind a kiosk, a pole or a wall,
+	-- none of them drawn, though the crowd system is off (QC round 18, cyberpunk-093/102). Answers pool_cut=<removed>,
+	-- pool_seen=<crowd characters looked at>.
+	local pool_pos = {}
+	function handlers.pool_cut(args, reply)
+		local a = {}
+		for w in (args or ''):gmatch('%S+') do a[#a + 1] = w end
+		local radius, lim, snap = tonumber(a[1]) or 60, tonumber(a[2]) or 2, a[3] == 'snap'
+		pcall(remember_around, radius + (parked and (parked.depth or 12) or 0))
+		local now, removed, seen = {}, 0, 0
+		for key, e in pairs(known) do
+			if still_there(e) and select(2, pcall(function() return e:IsNPC() end)) == true
+				and select(2, pcall(function() return e:IsCrowd() end)) == true
+				and select(2, pcall(function() return e:IsQuest() end)) ~= true then
+				seen = seen + 1
+				local p = e:GetWorldPosition()
+				local o = pool_pos[key]
+				if not snap and o and math.sqrt((p.x - o[1]) ^ 2 + (p.y - o[2]) ^ 2 + (p.z - o[3]) ^ 2) > lim then
+					known[key] = nil
+					pcall(function()
+						Game.GetTeleportationFacility():Teleport(e, vec(p.x, p.y, p.z - 300.0), EulerAngles.new(0, 0, e:GetWorldYaw()))
+					end)
+					pcall(function() e:Dispose() end)
+					removed = removed + 1
+				else
+					now[key] = { p.x, p.y, p.z }
+				end
+			end
+		end
+		pool_pos = now
+		ctx.after(3, function() reply({ 'pool_cut=' .. removed, 'pool_seen=' .. seen }) end)
+		return ASYNC
+	end
+
 	-- raycast [per_frame]: line probes for the scene around a location. Reads rays_in.txt in the
 	-- exchange folder, one ray per line "x1 y1 z1 x2 y2 z2"; writes rays_out.txt, one line per ray,
 	-- "1 x y z nx ny nz" (hit point, surface normal) or "0". A ray stops at built things ('Static')

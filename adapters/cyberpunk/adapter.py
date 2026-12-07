@@ -521,6 +521,9 @@ DEFAULTS = {"settle": 120, "first_settle": 240, "clock_settle": 240, "park_depth
             # chunks (sub-meshes) taken off meshes within devices_off_m while held, by mesh hash: the fast-travel
             # terminal's cyan indicator bar flickers step to step with the terminal off (QC round 18, cyberpunk-106)
             "chunk_cut": {"10850195496402339310": [1]},
+            # crowd characters that jump over pool_cut_m in one pre-roll step are taken out before clip frame 1 (QC
+            # round 18, cyberpunk-093/102: the crowd system's out-of-sight people swapping places at every step)
+            "pool_cut_m": 2.0, "pool_cut_tail": 10,
             "lock_exposure": "meter", "meter_views": 7, "accumulate": 8, "accumulate_gap": 4, "hold_clock": True, "clock_scale": 0.0002, "lock_white_point": True,
             "bloom": False, "restir_gi": False, "settle_far": 420, "far_m": 0.5, "far_deg": 15.0,
             "step_settle": 600, "neutral_frames": 30, "clock_carry": True,
@@ -1331,6 +1334,15 @@ class CyberpunkAdapter(Adapter):
         # What an earlier step ran over (a slow frame at its end: 0.2 ms at Cherry, QC round 9, cyberpunk-062) is
         # taken off this one, so clip frame n stays at n/fps of world time (The Witcher 3 does the same)
         aim = min(max(seconds - self._time_ahead, 0.5 * seconds), 1.5 * seconds)
+        # pre-roll steps (no shot taken yet), but its last pool_cut_tail: crowd characters jumping between them go
+        pool_m = float(self.settings.get("pool_cut_m") or 0)
+        pool_step = (pool_m > 0 and not getattr(self, "_shots_taken", 0) and self.subject_hidden
+                     and self._steps_taken < int(getattr(self, "preroll_steps", 0) or 0)
+                     - int(self.settings.get("pool_cut_tail") or 0))
+        if pool_step and self._steps_taken == 0:
+            self.pool_cut_total = 0
+            self.sess.cmd("pool_cut", "%.1f %.3f snap" % (float(self.settings.get("devices_off_m") or 60.0), pool_m),
+                          timeout=60)
         if self.clock_held:
             # the clock our plug-in holds drives the game's frame time: slowing it alone, with no
             # time dilation, moves the simulation and everything on that clock (screens, foliage)
@@ -1361,6 +1373,12 @@ class CyberpunkAdapter(Adapter):
                 # draws is re-evaluated at every clip frame (see census_each_step in the settings)
                 self.sess.cmd("census", "%.1f" % float(self.settings["census_m"]), timeout=60)
                 self._park()
+        if pool_step:
+            # crowd characters that jumped in this pre-roll step: out of the world before clip frame 1 (pool_cut_m)
+            pr = self.sess.cmd("pool_cut", "%.1f %.3f" % (float(self.settings.get("devices_off_m") or 60.0), pool_m),
+                               timeout=60)
+            self.pool_cut_total = getattr(self, "pool_cut_total", 0) + int(pr.get("pool_cut", 0))
+            self.pool_seen = int(pr.get("pool_seen", -1))
         got = float(r["advanced_s"])
         self._time_ahead += got - seconds
         self._stepped = True
@@ -1371,6 +1389,11 @@ class CyberpunkAdapter(Adapter):
         if "devices_reoff" in r:
             # switched-off devices found on again after the step and switched off again (cyberpunk-071)
             out["devices_reoff"] = int(r["devices_reoff"])
+        if getattr(self, "_shots_taken", 0) and getattr(self, "pool_cut_total", None) is not None:
+            # the first step after a shot (clip frame 2's) says how many the pre-roll took out (steps.jsonl)
+            out["pool_cut"] = self.pool_cut_total
+            out["pool_seen"] = getattr(self, "pool_seen", -1)
+            self.pool_cut_total = None
         if abs(got - aim) > 2e-5 and r.get("trace"):
             # a step off its aim by more than 20 us (QC round 11, cyberpunk-073: Badlands' step into clip frame 22
             # took 15 frames, not about 100, and ran 0.29 ms over): its last frames (simulation ms / real frame ms /
