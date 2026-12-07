@@ -314,6 +314,21 @@ stays off: the person vanishes). The two drop-outs at step 1 came right after th
 may be the probe's own doing (a visit without it, --no-toggle, showed no clear pop by eye: not settled); pop-ins after
 the 6th step came in three visits and in the round-17 take, which takes no meshes off. Cause not found; cyberpunk-093
 open.
+Round 18 (2026-12-07, cyberpunk-093/102, Kabuki camera 16). A held visit run as a take (drawn_probe --take-like
+--no-toggle: the pre-roll and every clip frame's other cameras before camera 16, no meshes taken off, 8 steps), its people
+followed by place instead of by entity id (probes/drawn_spots.py): about eight crowd entities 37-61 m from the lens swap
+places with each other at every 1/30 s step. Each place moves on smoothly at walking pace, but the entity holding it (and
+with it the appearance) is another one each step, the same entity 8-30 m away the next; 7-10 such jumps per step, every
+step. Each of those places is behind an ad kiosk, a pole or a wall, or on the lower level, and nobody shows there in any
+step (drawn_spots' crops). With the camera kept at one view the same crowd jumps once at the first step after the hold (10
+entities, 72-126 m) and then stays put (held_driver, 2026-12-07), as round 14 found with the crowd off: the crowd system
+re-places its out-of-sight people when the views change, though it spawns nobody. Followed by entity id, such a person
+looks drawn at one step, gone for six and back at the seventh (round 17's probe visits); followed by place, the listing
+gains or loses someone behind a kiosk at clip frame 2 (cyberpunk-102). So the pre-roll's steps (the take's cameras in
+turn) now take out every non-quest crowd character that moves over pool_cut_m in one step (session command pool_cut),
+up to pool_cut_tail steps before clip frame 1. A second visit with it: 5 taken out in the pre-roll, then no jump over 2 m
+and no place changing holder over 8 steps (people in view 52, none switching drawn state: drawn_steps flagged only a near
+walker passing in front of others).
 
 HUD: the UI's "Empty" game context removes all of it (minimap, quest tracker, calls, hints).
 
@@ -420,6 +435,10 @@ Settings (job settings "adapter"):
                     the bar's pixels in camera 00 G 102.3-211.8 (largest step 65.6) -> 33.6-34.7 (0.74); the terminal
                     in camera 00 has no pixel varying over 12 across the clip (0.073% before); camera 00 roughness
                     0.493 -> 0.479 (tools/temporal_flicker.py)
+    pool_cut_m      during the take loop's pre-roll, crowd characters (non-quest) within devices_off_m that move more than this
+                    in one step are taken out of the world, before clip frame 1 (2.0; 0: off); not in the last pool_cut_tail
+                    (10) pre-roll steps. The crowd system's out-of-sight people, swapping places at every step (What is drawn in
+                    a held world, round 18). The first clip step's line in steps.jsonl says how many (pool_cut, pool_seen)
     lock_white_point    with DLSS 5 installed (`capture install cyberpunk --optiscaler`), hold its white
                     point for the take at what its meter settled on for the first shot (True). Left
                     on Automatic it meters every view, as an auto-exposure would: 1.10x to 2.00x
