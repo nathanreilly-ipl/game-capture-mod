@@ -221,6 +221,11 @@ return function(ctx)
 		if okp then
 			lines[#lines + 1] = 'pause_menu=' .. (paused and '1' or '0')
 		end
+		-- what the streaming system still has to load (models, textures): the take starts when it is 0
+		local oks, pending = ctx.try('STREAMING', 'GET_NUMBER_OF_STREAMING_REQUESTS')
+		if oks then
+			lines[#lines + 1] = 'streaming=' .. tostring(pending)
+		end
 		local okc, hh = ctx.try('CLOCK', 'GET_CLOCK_HOURS')
 		local okm, mm = ctx.try('CLOCK', 'GET_CLOCK_MINUTES')
 		if okc and okm then

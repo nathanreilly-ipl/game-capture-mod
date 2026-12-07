@@ -1160,7 +1160,8 @@ PC's bundle>` (50 steps, then nothing to do), the saves copied in, one start and
   switched off again (`devices_reoff` in steps.jsonl).
 - **Before and after.** `probes/replay_take.py` takes a take again from its own `shots.json` with
   settings (`--set`) or adapter attributes (`--attr`) changed, for before/after numbers without the
-  camera-rig repository.
+  camera-rig repository. `tools/replay_take.py` is the same for any game (the take's own), with
+  `--cameras <regex>` to replay some cameras only (GTA V, 2026-12-07: the fixed rings of Pillbox Hill street).
 - **Real-time clock.** Video ads, holograms and blinking lights run on the clock the game's own code
   reads, not on the simulation's, so the freeze does not hold them. Our clock plug-in
   (`addons/clock`, `capture_clock.asi` in `bin\x64\plugins`, `install --only clock`) hooks the

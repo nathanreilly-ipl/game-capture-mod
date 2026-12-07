@@ -520,7 +520,13 @@ flat in clip frame 1 and through the whole near sweep, and stands at full height
 physics away, five frames before the hold, and grass moves on game time only. The world now runs 2 s
 after he becomes a ghost before it is held (`ghost_run_s`): the retaken ring has the grass up in clip
 frame 1 and first steps of 0.79-1.27. All games: people stream in for tens of seconds after a
-teleport (`populate_s`).
+teleport (`populate_s`). GTA V at Pillbox Hill street (the pool's take, 2026-12-07): the road's detail
+texture was missing from the first shots of clip frame 1, the first pose's own view, and arrived a few
+shots later in the held world (cameras 11-12 +3-10%, `camera_brightness.py`; clip frames 2 on within 0.7%).
+The first pose now waits for the game's streaming requests to reach 0 (`stream_wait_frames`, 600 at most)
+and every shot logs the count (`streaming` in capture_log.jsonl); a warm game at the spot had 0 at every
+shot, and whether a texture's detail counts as a request is not measured yet. Not reproduced on instance
+50 in fresh games (worst -1.4% at clip frame 1, with or without the take's cameras shown in the pre-roll).
 
 **E7. People inside cameras, or deleted when a script owns them.** The obstacle policy deletes
 people and vehicles in cameras at the start of a take, never what a game script owns, and retakes

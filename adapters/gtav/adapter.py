@@ -29,6 +29,12 @@ Settings (job settings "adapter"):
     keep_radius   the people and vehicles within this many metres of the first camera become the
                   session's own when the world is first held, so the game cannot remove them while
                   the world steps (150; 0 = not). Given back when the session ends
+    stream_wait_frames  at most this many frames the first pose is held after first_settle while the game's
+                  streaming system still has requests (GET_NUMBER_OF_STREAMING_REQUESTS; 600, 0 = not): the pool's
+                  Pillbox Hill street take, 2026-12-07, had the road's detail texture missing from its first shots,
+                  arriving a few shots into clip frame 1 (cameras 11-12 +3-10%). Every shot logs `streaming`.
+                  On instance 50 there the count was 0 from the start and at all 126 shots (a warm game); whether
+                  a texture's detail counts as a request is not known yet (docs/VISUAL_CHECKS.md E6)
     keep_mode     probes only (0): 1 lists who keep would take but marks nobody, 2 marks them but sets no
                   walker off again
     keep_max      probes only (0 = no cap): keep marks at most this many
@@ -82,7 +88,7 @@ A = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]])
 
 DEFAULTS = {"settle": 80, "step_frame_s": 0.0005, "first_settle": 90, "clock_settle": 240, "park_height": 10.0,
             "min_step": 1e-7, "populate_s": 45, "crowd": 12, "crowd_radius": 10.0, "lock_white_point": True,
-            "keep_radius": 150.0, "eye_lock": True}
+            "keep_radius": 150.0, "eye_lock": True, "stream_wait_frames": 600}
 
 
 def game_dir(game="gtav"):
@@ -136,6 +142,7 @@ class GTAVAdapter(Adapter):
         self.white_point = None    # DLSS 5's white point held for the take, if any
         self.kept = None           # what `keep` answered when the world was first held
         self.last_remove = None    # what `remove` last answered
+        self.stream_wait = None    # how long the first pose waited for streaming (stream_wait_frames)
         self.crowd = None          # how many of our walkers `crowd` placed, and how many found no walkable ground
         self._crowd_args = None    # the last `crowd` command, to place them again if they vanished
         self.wind = None           # the wind speed (m/s) when the world was first held
@@ -199,6 +206,8 @@ class GTAVAdapter(Adapter):
             out["wind_speed_ms"] = self.wind
         if self.eye_held is not None:
             out["eye_lock"] = self.eye_held
+        if self.stream_wait is not None:
+            out["stream_wait"] = self.stream_wait
         if self.crowd:
             out["crowd"] = dict(self.crowd, radius_m=float(self.settings.get("crowd_radius") or 12))
         return out
@@ -350,6 +359,13 @@ class GTAVAdapter(Adapter):
         st = self.sess.cmd("wait", self.settings["first_settle"])
         if float(st["frame_time"]) > 10 * float(self.settings["min_step"]):
             raise AdapterError("the world is not frozen: frame time %s s at time scale 0" % st["frame_time"])
+        # the first pose held until the streaming system has nothing left to load (stream_wait_frames)
+        cap, waited = int(self.settings.get("stream_wait_frames") or 0), 0
+        first = int(st.get("streaming", 0) or 0)
+        while cap and int(st.get("streaming", 0) or 0) > 0 and waited < cap:
+            st = self.sess.cmd("wait", 20)
+            waited += 20
+        self.stream_wait = {"frames": waited, "pending_first": first, "pending_last": int(st.get("streaming", 0) or 0)}
         self._lock_white_point()
         if self.settings.get("eye_lock"):
             # the eye held where it adapted at the first pose until the hold ends (eyelock.py)
@@ -368,7 +384,8 @@ class GTAVAdapter(Adapter):
         self.last_size = [int(r["width"]), int(r["height"])]
         return {"width": int(r["width"]), "height": int(r["height"]), "rendered_pos": r["rendered_pos"],
                 "rendered_rot": r["rendered_rot"], "rendered_fov": r["rendered_fov"], "game_timer": int(r["game_timer"]),
-                "player_pos": r["player"], "health": {"problems": self._problems(r)}}
+                "player_pos": r["player"], "streaming": int(r.get("streaming", 0) or 0),
+                "health": {"problems": self._problems(r)}}
 
     def advance(self, seconds):
         """Exactly `seconds` of world time: n frames of seconds / n each (about 0.5 ms), at time
