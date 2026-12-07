@@ -1248,9 +1248,12 @@ PC's bundle>` (50 steps, then nothing to do), the saves copied in, one start and
   the same way (time dilation 1e-6) and the terminal's hologram still flickers in it
   (`probes/photomode_probe.py`), so the game seems to have no switch for this.
   Partly solved by switching devices off: while the subject is hidden, every device within 60 m
-  that is on (screens, terminals, vending machines, traffic lights; adapter setting
-  `devices_off_m`, 0 to leave them on) is disabled through its state's `ForceDisableDevice` and
-  enabled again afterwards (44 devices at the market). That takes out the fast-travel terminal's
+  that is on (screens, terminals, vending machines; adapter setting `devices_off_m`, 0 to leave
+  them on) is disabled through its state's `ForceDisableDevice` and enabled again afterwards (44
+  devices at the market). Traffic and crossing lights are left on (`devices_keep`, since 2026-12-07):
+  switched off they burst into sparks that hang in the air through a held take (QC round 16,
+  cyberpunk-100; VISUAL_CHECKS E15). The cigarette exhale, a magenta cloud, is taken off every
+  character while the world is held (`fx_cut`, VISUAL_CHECKS E14). That takes out the fast-travel terminal's
   hologram and blinking bars and the device screens, which go dark; strongly varying pixels fell
   from 2.9% to 2.2%. What is left are screens and holograms that are part of the map, not devices
   (the market's two hanging screens, its hologram tree). Those are what the real-time clock hold

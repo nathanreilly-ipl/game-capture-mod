@@ -613,6 +613,28 @@ fixed cameras' pops 11 -> 0; the gas station's black block (cyberpunk-071, 1-3 a
 board over the scaffolding, a cow-pattern blotch (cyberpunk-087, also round 10's cyberpunk-057),
 largest step -24.4 -> 0.38.
 
+**E14. A character effect with no real counterpart.** A smoker's exhale drawn as a saturated coloured
+cloud that hangs about 2.5 s and lays a tint over what is behind it (plausibility, lighting accuracy).
+Check: the share of strongly coloured pixels per shot near the person (Cyberpunk:
+`adapters/cyberpunk/probes/magenta_probe.py <take>`).
+Games: Cyberpunk 2077's cigarette exhale (`cigarette_smoke_exhaust` and its `_pink`/`_small` variants on
+every character's effect spawner, `fx_communities`) is magenta (Johnny's cyan); QC round 14-16,
+cyberpunk-084/092, Badlands' smoker. The adapter takes those effects off every character when the world
+is held (setting `fx_cut`, since 2026-12-07): in the Badlands sweep magenta pixels 0.41% of the picture on
+average and 22 of 82 poses over 0.5% before, 0.005% and none after (47 characters, 553 effects); she still
+smokes, without the cloud. No exhale variant of a real colour was found (magenta and cyan tried).
+
+**E15. Sparks or debris held in the air at one spot.** A shower of particles hanging round one object for
+a whole held instant (plausibility). Look first for a device the capture switched off there.
+Check: the share of bright specks round the spot over the sweep's poses (Cyberpunk:
+`adapters/cyberpunk/probes/sparks_probe.py <takes> --around x,y,z0,z1,r`).
+Games: Cyberpunk 2077's traffic and crossing lights burst into sparks when switched off, which the
+session's `devices_off` did (QC round 16, cyberpunk-100 and the older 040/079: Kabuki's utility pole). The
+adapter leaves those classes on (setting `devices_keep`, since 2026-12-07): Kabuki sweep, 32 poses, specks
+round the pole 2.44% -> 1.60% (the rest is the pole's texture), devices switched off 53 -> 44. Lit, the
+lights change colour over game time as real ones do; a Kabuki replay's first 10 clip frames had camera 16's
+brightness jitter 0.070 -> 0.011 and no pops.
+
 ### F. Things on screen and the frame itself
 
 **F1. The HUD and mod overlays.** Hide the HUD every frame if the game redraws it; turn mod
