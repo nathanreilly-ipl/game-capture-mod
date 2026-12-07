@@ -178,7 +178,10 @@ class GTAVAdapter(Adapter):
         if not window.set_client_size(self.hwnd, *CLIENT):
             raise AdapterError("the game window is %s, not %s" % (window.client_size(self.hwnd), CLIENT))
         if self.sess is None:
-            self.sess = redlua.Session(self.exchange, SESSION_JOB, idle_s=900, timeout_s=12 * 3600, game=self.name)
+            # timeout_s counts from the session's open, retakes included: 12 h ended the pool's Legion Square take
+            # at 11,250 of 20,980 shots (2026-12-07, a 6 h attempt, then a retake) and cannot hold a 14 h take
+            # (Pillbox Hill street, 2.39 s per shot). idle_s still ends a session whose Python side is gone.
+            self.sess = redlua.Session(self.exchange, SESSION_JOB, idle_s=900, timeout_s=72 * 3600, game=self.name)
 
     def close(self):
         if self.sess is not None:

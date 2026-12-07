@@ -636,6 +636,12 @@ QC passed), but nothing more is planned for it. GTA V Enhanced (`gtave`) works t
 queued takes (README: GTA V adapter); verify passes everything but the machine-wide administrator
 step above, and a 32-camera moving sample at Vinewood passed QC; no full take yet. Left:
 
+- [x] **The RedLua session ended long takes** (the capture pool, 2026-12-07): the session job's limit
+  (timeout_s, 12 h) counts from the session's open, retakes included, so Legion Square crowd failed at
+  11,250 of 20,980 shots (a 6 h attempt, a retake, then the limit) and Pillbox Hill street (2.39 s per
+  shot, 13.9 h) could never finish. 72 h since, for RDR2 too (its takes are about 3.7 h); idle_s (900 s)
+  still ends a session whose Python side is gone.
+
 - **On Linux, the session stops answering after long teleports while scouting.** In the capture
   pool on 209-107 (2026-12-05), 4 of 7 GTA V scout units ended so: twice a fresh session on a game the
   previous unit had left up answered its first look and then nothing after the second, a long teleport

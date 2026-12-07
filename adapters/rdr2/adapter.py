@@ -221,7 +221,9 @@ class RDR2Adapter(Adapter):
         else:
             raise AdapterError("could not bring the game window to the front")
         if self.sess is None:
-            self.sess = CamSession(idle_s=900, timeout_s=12 * 3600)
+            # 72 h as GTA V's (12 h from the open, retakes included, ended GTA V takes, 2026-12-07); idle_s ends
+            # a session whose Python side is gone
+            self.sess = CamSession(idle_s=900, timeout_s=72 * 3600)
 
     def close(self):
         if self.sess is not None:
