@@ -263,6 +263,14 @@ and a walker passing close in this visit (its frame 1 against 30). Kabuki, the s
 clip frames 2-30 (round 14 emptied and refilled them at 5-7 and 9), camera 00 pops 1 -> 0. Not changed by it: a walker
 there drawn at clip frame 1 and not from 2 though listed at the same spot in both (40.3 m from camera 00), the 'listed
 but not drawn' kind of What is drawn in a held world (cyberpunk-078/082, cause not found).
+Round 15 (2026-12-07, takes with the crowd off, no replay): no listed person in a fixed camera's picture was drawn in
+some clip frames and not in others. Every listed person 28-46 m from camera 00's or camera 16's lens and inside its
+picture (39 in the three clips) was cropped through clip frames 1-30, its box's change measured per step: largest step
+against the median 1.1-2.4 but for one (Kabuki camera 00 n:17, 9.1: a car driving out from in front of it). The raycast
+from that camera hits a wall 3.2 m in front of n:17, and n:68, the one person listed late (clip frame 2), walks behind
+an ad kiosk in every clip frame of camera 16. So both are out of every picture. temporal_flicker pops 0 in every
+fixed camera of the three clips. This round's Kabuki camera 00 does not frame the far steps of cyberpunk-082, so that
+spot is unmeasured.
 
 HUD: the UI's "Empty" game context removes all of it (minimap, quest tracker, calls, hints).
 
