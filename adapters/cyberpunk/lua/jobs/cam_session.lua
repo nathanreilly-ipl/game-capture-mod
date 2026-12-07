@@ -1038,6 +1038,60 @@ return function(ctx)
 		return ASYNC
 	end
 
+	-- chunks off radius hash=k[,k...] [...] | chunks on: takes the given chunks (sub-meshes, by index) off every mesh
+	-- component whose mesh resource has the given hash, on the entities within radius of the player (devices and
+	-- props alike), and puts them back. For parts that keep animating on world time with the device switched off:
+	-- the fast-travel terminal's (DataTerm, data_terminal_b) cyan indicator bar, chunk 1 of its body mesh, flickers
+	-- from one time step to the next and lights the machine with it (QC round 18, cyberpunk-106). Answers
+	-- chunks_cut=<components>.
+	local chunk_cut = {}   -- { comp, mask } as found
+	local function chunks_on()
+		local n = 0
+		for _, c in ipairs(chunk_cut) do
+			if pcall(function() c[1].chunkMask = c[2]; c[1]:Toggle(false); c[1]:Toggle(true) end) then n = n + 1 end
+		end
+		chunk_cut = {}
+		return n
+	end
+	ctx.defer(function() pcall(chunks_on) end)
+	function handlers.chunks(args, reply)
+		local what, radius, rest = (args or ''):match('^(%S+)%s*(%S*)%s*(.*)$')
+		if what == 'on' then
+			return { 'chunks_on=' .. chunks_on() }
+		end
+		local want = {}
+		for h, ks in (rest or ''):gmatch('(%d+)=([%d,]+)') do
+			local bits = {}
+			for k in ks:gmatch('%d+') do bits[#bits + 1] = tonumber(k) end
+			want[h] = bits
+		end
+		local n = 0
+		for _, e in ipairs(player:GetEntitiesAroundObject(tonumber(radius) or 60)) do
+			local ok, comps = pcall(function() return e:GetComponents() end)
+			for _, comp in ipairs(ok and comps or {}) do
+				local okh, h = pcall(function() return tostring(comp.mesh.hash):gsub('ULL$', '') end)
+				local bits = okh and want[h]
+				if bits then
+					local old = comp.chunkMask
+					local mask = old
+					-- uint64 cdata arithmetic: Cyber Engine Tweaks has no bit library, and the check compiles with plain
+					-- luac (no 64-bit literals)
+					local zero = old - old
+					for _, k in ipairs(bits) do
+						local b = zero + 1
+						for _ = 1, k do b = b * 2 end
+						if (mask / b) % 2 ~= zero then mask = mask - b end
+					end
+					if mask ~= old and pcall(function() comp.chunkMask = mask; comp:Toggle(false); comp:Toggle(true) end) then
+						chunk_cut[#chunk_cut + 1] = { comp, old }
+						n = n + 1
+					end
+				end
+			end
+		end
+		return { 'chunks_cut=' .. n }
+	end
+
 	-- obstacles x y z radius: every character and vehicle within radius of a point, one answer
 	-- line each, as an oriented box:
 	--   o<n>=<kind>|<quest 0/1>|<centre x y z>|<right x y z>|<forward x y z>|<up x y z>|<half a b c>

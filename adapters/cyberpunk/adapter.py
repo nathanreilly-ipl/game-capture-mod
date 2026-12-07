@@ -404,6 +404,19 @@ Settings (job settings "adapter"):
                     they burst once more, and 90 steps of 1/30 s later the air is clear, the crossing light lit). They
                     change on game time, which the take steps; two shots of one held instant with them on differed in
                     0.056% of pixels by over 12 levels
+    chunk_cut       chunks (sub-meshes, by index) taken off every mesh component of that mesh resource (by hash) within
+                    devices_off_m of the player while the subject is hidden, put back when it is shown
+                    ({"10850195496402339310": [1]}). For parts that animate on world time with their device switched
+                    off. QC round 18 (cyberpunk-106, 2026-12-07, probes/held_driver.py at the Cherry Blossom Market,
+                    camera 00's first pose): the orange machine at camera 00's left is the fast-travel terminal
+                    (DataTerm, appearance data_term_data_terminal_b_kitsch), switched off (IsON false); the cyan bar
+                    on its top is chunk 1 of its body mesh (Component0, entPhysicalMeshComponent, the hash above), and
+                    its brightness jumps from one 1/30 s step to the next and lights the machine's body with it
+                    (round 18's clip: bar mean G 102-212, R 2-105 over 30 clip frames; held: G 184, 182, 174, 171, 154
+                    over five captures one step apart; 157.3/156.6/157.8 in three captures of one instant, so views of
+                    a clip frame agree). Not the projector dome (holographic_projector_a off: unchanged). Chunk 1 off
+                    leaves the bar's dark slot (57.2-57.5 over five captures and five steps); chunks 0, 2-5 off one at a time
+                    left the bar lit
     lock_white_point    with DLSS 5 installed (`capture install cyberpunk --optiscaler`), hold its white
                     point for the take at what its meter settled on for the first shot (True). Left
                     on Automatic it meters every view, as an auto-exposure would: 1.10x to 2.00x
@@ -502,6 +515,9 @@ DEFAULTS = {"settle": 120, "first_settle": 240, "clock_settle": 240, "park_depth
             "weather": "24h_weather_sunny", "devices_off_m": 60.0,
             # device classes devices_off leaves on: switched off they burst into sparks (QC round 16, cyberpunk-100)
             "devices_keep": ["TrafficLight", "CrossingLight"],
+            # chunks (sub-meshes) taken off meshes within devices_off_m while held, by mesh hash: the fast-travel
+            # terminal's cyan indicator bar flickers step to step with the terminal off (QC round 18, cyberpunk-106)
+            "chunk_cut": {"10850195496402339310": [1]},
             "lock_exposure": "meter", "meter_views": 7, "accumulate": 8, "accumulate_gap": 4, "hold_clock": True, "clock_scale": 0.0002, "lock_white_point": True,
             "bloom": False, "restir_gi": False, "settle_far": 420, "far_m": 0.5, "far_deg": 15.0,
             "step_settle": 600, "neutral_frames": 30, "clock_carry": True,
@@ -572,6 +588,7 @@ class CyberpunkAdapter(Adapter):
         self._stood = None         # where the player stood before it was parked
         self._last_scale = None    # the crop scale of the last frame finished
         self.devices = None        # what the last "devices off" answered
+        self.chunks_cut = None     # mesh components whose chunks "chunks off" took off (setting chunk_cut)
         self.exposure = None       # the exposure lock of the take, if any
         self.engine_options = {}   # engine options set for the session (setting engine_options), as the game reads them back
         self._pose_fix = np.zeros(3)   # a steady offset of the rendered camera, made up for (recover)
@@ -788,6 +805,8 @@ class CyberpunkAdapter(Adapter):
             out["fx_cut"] = dict(self.fx_cut)
         if self.devices:
             out["devices_switched_off"] = int(self.devices.get("devices_off", 0))
+        if self.chunks_cut is not None:
+            out["chunks_cut"] = self.chunks_cut
         if self.exposure:
             out["exposure_lock"] = dict(self.exposure)
         if self.engine_options:
@@ -889,6 +908,12 @@ class CyberpunkAdapter(Adapter):
                 # before the hold: a device goes dark over a moment of world time
                 self.devices = self.sess.cmd("devices", ("off %.1f " % float(self.settings["devices_off_m"]))
                                              + " ".join(self.settings.get("devices_keep") or []))
+                cut = self.settings.get("chunk_cut") or {}
+                if cut:
+                    # parts that keep animating with their device off (cyberpunk-106), from where the player stands
+                    r = self.sess.cmd("chunks", "off %.1f %s" % (float(self.settings["devices_off_m"]), " ".join(
+                        "%s=%s" % (h, ",".join(str(int(k)) for k in ks)) for h, ks in sorted(cut.items()))), timeout=60)
+                    self.chunks_cut = int(r.get("chunks_cut", -1))
                 self.sess.cmd("wait", 30)
             self.sess.cmd("freeze")
             self.sess.cmd("wait", 5)
@@ -924,6 +949,8 @@ class CyberpunkAdapter(Adapter):
             self.sess.cmd("unfreeze")
             if float(self.settings.get("devices_off_m") or 0) > 0:
                 self.sess.cmd("devices", "on")
+                if self.settings.get("chunk_cut"):
+                    self.sess.cmd("chunks", "on")
             self.sess.cmd("hud", 1)
             self._stood = None
             self.frozen = False
