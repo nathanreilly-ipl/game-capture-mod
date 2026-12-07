@@ -12,7 +12,10 @@ of the first over five clip frames, where the same run before the write fell to 
 (probes/adaptation_probe.py).
 
 The places are found by the names' hashes (joaat) in writable memory and by the three values in a row in the exe's
-writable pages, once per game process; the values are put back when the hold ends.
+writable pages, once per game process; the values are put back when the hold ends. A name's hash can also turn up
+as the low half of pointers (the pool's instance 1, 2026-12-07: 190 more hits of `Adaptation.max.step.size`, and
+the take started unlocked), so the one hit per name lying closest together is taken (within 1 MB; the table's are a
+few KB apart); a wrong pick would read values that are nowhere in a row in the exe's data, which refuses too.
 """
 import struct
 
@@ -33,6 +36,27 @@ def joaat(s):
     h = (h + (h << 3)) & 0xFFFFFFFF
     h ^= h >> 11
     return (h + (h << 15)) & 0xFFFFFFFF
+
+
+TABLE_SPAN = 1 << 20
+
+
+def nearest_triple(table):
+    """The three entries' value addresses, one per name, taken together where they lie closest: the table holds them
+    a few KB apart (min, max, mult sorted by hash: 0x1223fe90, 0x1223e4f8, 0x1223ee10 in a game of 2026-12-07),
+    while a name's hash can also turn up elsewhere as the low half of pointers (that game: 190 more of
+    `Adaptation.max.step.size`'s, each followed by 0x797e, the pointers' high half)."""
+    anchor = min(table, key=lambda k: len(table[k]))
+    best = None
+    for a0 in table[anchor]:
+        pick = [min(table[k], key=lambda a: abs(a - a0)) for k in range(3)]
+        span = max(pick) - min(pick)
+        if best is None or span < best[0]:
+            best = (span, pick)
+    if best[0] > TABLE_SPAN:
+        raise RuntimeError("the adaptation settings are %d bytes apart at best, not one table (found %s)"
+                           % (best[0], {NAMES[k]: len(v) for k, v in table.items()}))
+    return best[1]
 
 
 class EyeLock:
@@ -59,10 +83,10 @@ class EyeLock:
                 a = np.frombuffer(raw[: len(raw) - len(raw) % 4], dtype=np.uint32)
                 for i in np.flatnonzero(np.isin(a, want)):
                     table.setdefault(hashes[int(a[i])], []).append(rb + off + 4 * int(i) + 4)
-        if sorted(table) != [0, 1, 2] or any(len(v) != 1 for v in table.values()):
-            raise RuntimeError("expected each adaptation setting once in the visual settings, found %s"
+        if sorted(table) != [0, 1, 2]:
+            raise RuntimeError("expected each adaptation setting in the visual settings, found %s"
                                % {NAMES[k]: len(v) for k, v in table.items()})
-        addrs = [table[i][0] for i in range(3)]
+        addrs = nearest_triple(table)
         self.values = tuple(struct.unpack("<f", self.proc.read(a, 4))[0] for a in addrs)
         pattern = struct.pack("<3f", *self.values)
         base, size = self.proc.module(self.exe)
