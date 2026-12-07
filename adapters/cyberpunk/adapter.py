@@ -208,7 +208,19 @@ that key's appearance (session command redress; '-' takes the character out inst
 doll_07, same person, same pose, same smoking. A test with her dressed as doll_09 beforehand: redressed
 doll_09>doll_07 and camera 16's picture shows ordinary skin (render metadata `redressed`). Her magenta smoke puff
 comes with every appearance (and goes when she is removed), so it is her effect, not the appearance and not the
-lit display by door 106 (screen dark under devices_off); it is not changed.
+lit display by door 106 (screen dark under devices_off).
+The puff (QC round 16, cyberpunk-084/092, 2026-12-07, probes/held_driver.py at Badlands, camera 16's first pose,
+world held): every character's fx_communities effect spawner holds the exhale effects cigarette_smoke_exhaust,
+_pink, _small, _small_pink (two resources: _pink and the plain one are one resource, hash 12618111174058681641), _green,
+_yellow and Johnny's. Each started on her by script and run 15 steps of 1/30 s: the plain and _pink ones are the
+saturated magenta cloud, _johnny a cyan one; it hangs about 2.5 s and lays a pink haze over her and the bushes.
+Her cigarette (Items.crowd_cigarette_i_stick in her right hand) has its own wisp (the item's vfx_cigar 'smoke'),
+grey-white. So when the world is first held (hide_subject, after redress) the session's fx_cut takes every effect
+named in `fx_cut` (default 'smoke_exhaust' and 'inhale_drug_exhale') off the effect spawners of every non-quest
+character within redress_m, and kills any of them playing (entKillEffectEvent). Measured: with the entries taken off,
+the _pink effect started on her draws nothing; a puff 10 steps old is gone 3 steps after the kill. She still smokes
+(the cigarette, its ember and wisp stay). The crowd system is off while the world is held (Crowd), so nobody arrives
+later with the effect.
 
 Shot order (QC round 13, cyberpunk-088, 2026-12-06). neutral_frames and settle_far did not take away all of what the
 shot before leaves in a picture. Round 13's Cherry clip, camera 00 (whole frame, tools/region_series.py): two states,
@@ -375,7 +387,10 @@ Settings (job settings "adapter"):
     redress         {appearance name part: appearance} for characters with no real counterpart, applied when the world
                     is first held ('-' removes the character; {} none). Default: Badlands' chrome dolls doll_09 and
                     doll_05 -> doll_07 (People with no real counterpart)
-    redress_m       how far from the spot redress looks (60)
+    redress_m       how far from the spot redress (and fx_cut) looks (60)
+    fx_cut          name parts of characters' effects taken off their effect spawners when the world is first held,
+                    and killed where playing (session command fx_cut; [] none). Default: the cigarette exhale effects
+                    ("smoke_exhaust", "inhale_drug_exhale"; People with no real counterpart)
     dissolve_time   seconds an object's change of detail or look dissolves over (the engine's Rendering/DissolveTime,
                     0.5 in the game; 0.001, its floor, by default; None leaves the game's). See Dissolves
     shot_order      "fixed_first": every clip frame's shots in one order for the whole take, the fixed clip cameras
@@ -455,7 +470,11 @@ DEFAULTS = {"settle": 120, "first_settle": 240, "clock_settle": 240, "park_depth
             # (QC round 12, cyberpunk-085: see People with no real counterpart above)
             "redress": {"sexworker_wa_doll_09": "service__sexworker_wa_doll_07",
                         "sexworker_wa_doll_05": "service__sexworker_wa_doll_07"},
-            "redress_m": 60.0, "step_camera": None, "shot_order": "fixed_first",
+            "redress_m": 60.0,
+            # effects of characters within redress_m taken off when the world is first held: a smoker's exhale is a
+            # saturated magenta (or cyan) cloud (QC round 16, cyberpunk-084/092: see People with no real counterpart)
+            "fx_cut": ["smoke_exhaust", "inhale_drug_exhale"],
+            "step_camera": None, "shot_order": "fixed_first",
             "dissolve_time": 0.001,
             # engine options while the world is held: the crowd system off, so it does not recycle its people
             # between clip frames (QC round 14, cyberpunk-037/082: see Crowd above)
@@ -724,6 +743,8 @@ class CyberpunkAdapter(Adapter):
             out["census_known"] = self.census
         if getattr(self, "redressed", None) is not None:
             out["redressed"] = self.redressed
+        if getattr(self, "fx_cut", None) is not None:
+            out["fx_cut"] = dict(self.fx_cut)
         if self.devices:
             out["devices_switched_off"] = int(self.devices.get("devices_off", 0))
         if self.exposure:
@@ -843,6 +864,12 @@ class CyberpunkAdapter(Adapter):
                 r = self.sess.cmd("redress", "%.1f %s" % (float(self.settings.get("redress_m") or 60.0),
                                   " ".join("%s=%s" % (k, v) for k, v in sorted(rules.items()))), timeout=60)
                 self.redressed = r.get("redress_list", "")
+            cut = self.settings.get("fx_cut") or []
+            if cut:
+                # characters' effects with no real counterpart: a smoker's magenta exhale (QC cyberpunk-084/092)
+                r = self.sess.cmd("fx_cut", "%.1f %s" % (float(self.settings.get("redress_m") or 60.0), " ".join(cut)),
+                                  timeout=60)
+                self.fx_cut = {"chars": int(r.get("fx_cut_chars", -1)), "effects": int(r.get("fx_cut_effects", -1))}
             self.frozen = True
         else:
             self._hold_clock(False)

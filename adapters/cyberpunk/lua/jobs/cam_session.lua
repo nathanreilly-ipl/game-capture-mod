@@ -614,6 +614,62 @@ return function(ctx)
 		end)
 		return ASYNC
 	end
+	-- fx_cut radius pattern [pattern ...]: every non-quest character within radius of the parked spot (as redress
+	-- finds them) loses the effects whose name contains a pattern from its effect spawners, and any of them playing
+	-- now is killed (entKillEffectEvent; a puff in the air goes at once, 2026-12-07). For effects with no real
+	-- counterpart (QC round 16, cyberpunk-084/092: a smoker's exhale is a saturated magenta cloud,
+	-- cigarette_smoke_exhaust and its _pink/_small variants all one effect; _johnny is cyan). The cigarette's own
+	-- wisp (its item's vfx_cigar) is not touched. Answers fx_cut_chars=<n>, fx_cut_effects=<n> after 5 frames.
+	function handlers.fx_cut(args, reply)
+		local parts = {}
+		for w in (args or ''):gmatch('%S+') do parts[#parts + 1] = w end
+		local r = tonumber(parts[1]) or 60
+		local pats = {}
+		for i = 2, #parts do pats[#pats + 1] = parts[i] end
+		pcall(remember_around, r + (parked and (parked.depth or 12) or 0))
+		local c = parked or player:GetWorldPosition()
+		local chars, effects = 0, 0
+		for _, e in pairs(known) do
+			if #pats > 0 and still_there(e) and select(2, pcall(function() return e:IsNPC() end)) == true
+				and select(2, pcall(function() return e:IsQuest() end)) ~= true then
+				local p = e:GetWorldPosition()
+				if (p.x - c.x) ^ 2 + (p.y - c.y) ^ 2 <= r * r then
+					local cut = 0
+					local ok, comps = pcall(function() return e:GetComponents() end)
+					for _, comp in ipairs(ok and comps or {}) do
+						if tostring(comp:GetClassName().value) == 'entEffectSpawnerComponent' then
+							local keep, gone = {}, {}
+							for _, d in ipairs(comp.effectDescs or {}) do
+								local n = NameToString(d.effectName)
+								local hit = false
+								for _, pat in ipairs(pats) do
+									if n:find(pat, 1, true) then hit = true break end
+								end
+								if hit then gone[#gone + 1] = n else keep[#keep + 1] = d end
+							end
+							if #gone > 0 then
+								comp.effectDescs = keep
+								for _, n in ipairs(gone) do
+									pcall(function()
+										local evt = entKillEffectEvent.new()
+										evt.effectName = CName.new(n)
+										e:QueueEvent(evt)
+									end)
+								end
+								cut = cut + #gone
+							end
+						end
+					end
+					if cut > 0 then
+						chars = chars + 1
+						effects = effects + cut
+					end
+				end
+			end
+		end
+		ctx.after(5, function() reply({ 'fx_cut_chars=' .. chars, 'fx_cut_effects=' .. effects }) end)
+		return ASYNC
+	end
 	local function unpark()
 		if parked then
 			teleport(parked.x, parked.y, parked.z, parked.yaw)
