@@ -963,7 +963,8 @@ return function(ctx)
 		return { 'weather=' .. tostring(st and st.name.value) }
 	end
 
-	-- devices off [radius] | devices on: switch off the devices around the player that are on
+	-- devices off [radius [class part ...]] | devices on: switch off the devices around the player that are on, but
+	-- those whose class contains a given part
 	-- (screens, terminals, vending machines, traffic and crossing lights; not doors or lifts), and
 	-- switch those back on. Their screens, holograms and blinking lights run on real time, so in
 	-- a held world they differ from one shot to the next; off, they are dark and still. Screens
@@ -996,7 +997,11 @@ return function(ctx)
 	end
 	device_hooks.recheck = devices_recheck
 	function handlers.devices(args, reply)
-		local what, radius = (args or ''):match('^(%S+)%s*(%S*)')
+		local what, radius, rest = (args or ''):match('^(%S+)%s*(%S*)%s*(.*)$')
+		-- device classes left on (name parts after the radius): traffic and crossing lights switched off play
+		-- their short-circuit burst of sparks, which a held world keeps in the air (QC round 16, cyberpunk-100)
+		local keep = {}
+		for w in (rest or ''):gmatch('%S+') do keep[#keep + 1] = w end
 		if what == 'on' then
 			local n = devices_on()
 			ctx.after(5, function() reply({ 'devices_on=' .. n }) end)
@@ -1008,7 +1013,11 @@ return function(ctx)
 				local class = tostring(e:GetClassName().value)
 				local on = select(2, pcall(function() return e:GetDevicePS():IsON() end)) == true
 				seen = seen + 1
-				if on and not (class:find('Door') or class:find('Elevator') or class:find('Lift')) then
+				local kept = false
+				for _, k in ipairs(keep) do
+					if class:find(k, 1, true) then kept = true end
+				end
+				if on and not kept and not (class:find('Door') or class:find('Elevator') or class:find('Lift')) then
 					-- the device's own TurnOffDevice leaves it on; its state's ForceDisableDevice works,
 					-- and ForceEnableDevice brings it back (2026-11-21: 14 screens off, then on)
 					if pcall(function() e:GetDevicePS():ForceDisableDevice() end) then

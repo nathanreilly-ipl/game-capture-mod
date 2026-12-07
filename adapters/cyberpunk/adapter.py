@@ -365,6 +365,14 @@ Settings (job settings "adapter"):
     devices_off_m   devices within this many metres are switched off while the subject is hidden
                     (60; 0 leaves them on): their screens, holograms and blinking lights run on
                     real time and would differ from shot to shot
+    devices_keep    device classes (name parts) devices_off leaves on (["TrafficLight", "CrossingLight"]). Switched
+                    off, a traffic or crossing light plays its short-circuit burst of sparks, which the hold then keeps
+                    in the air for the whole take (QC round 16, cyberpunk-040/079/100, 2026-12-07, Kabuki: the 'sparks
+                    from the electric box on the utility pole' were the pole's TrafficLight and CrossingLight, switched
+                    off 30 frames before the hold; probes/held_driver.py, sweep pose 133, world held: switched on again
+                    they burst once more, and 90 steps of 1/30 s later the air is clear, the crossing light lit). They
+                    change on game time, which the take steps; two shots of one held instant with them on differed in
+                    0.056% of pixels by over 12 levels
     lock_white_point    with DLSS 5 installed (`capture install cyberpunk --optiscaler`), hold its white
                     point for the take at what its meter settled on for the first shot (True). Left
                     on Automatic it meters every view, as an auto-exposure would: 1.10x to 2.00x
@@ -461,6 +469,8 @@ DEFAULTS = {"settle": 120, "first_settle": 240, "clock_settle": 240, "park_depth
             "step_dilation": 0.1, "check_settings": True, "pose_tolerance_m": 0.005,
             "render_size": [2560, 1440], "output_size": [2560, 1440], "render_vfov": 76.0,
             "weather": "24h_weather_sunny", "devices_off_m": 60.0,
+            # device classes devices_off leaves on: switched off they burst into sparks (QC round 16, cyberpunk-100)
+            "devices_keep": ["TrafficLight", "CrossingLight"],
             "lock_exposure": "meter", "meter_views": 7, "accumulate": 8, "accumulate_gap": 4, "hold_clock": True, "clock_scale": 0.0002, "lock_white_point": True,
             "bloom": False, "restir_gi": False, "settle_far": 420, "far_m": 0.5, "far_deg": 15.0,
             "step_settle": 600, "neutral_frames": 30, "clock_carry": True,
@@ -846,7 +856,8 @@ class CyberpunkAdapter(Adapter):
             self.sess.cmd("hud", 0)
             if float(self.settings.get("devices_off_m") or 0) > 0:
                 # before the hold: a device goes dark over a moment of world time
-                self.devices = self.sess.cmd("devices", "off %.1f" % float(self.settings["devices_off_m"]))
+                self.devices = self.sess.cmd("devices", ("off %.1f " % float(self.settings["devices_off_m"]))
+                                             + " ".join(self.settings.get("devices_keep") or []))
                 self.sess.cmd("wait", 30)
             self.sess.cmd("freeze")
             self.sess.cmd("wait", 5)
