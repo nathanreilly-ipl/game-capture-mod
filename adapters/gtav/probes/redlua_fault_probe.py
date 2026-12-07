@@ -45,6 +45,15 @@ faulted (at keep, 83 s after the open; at an obstacle list during the steps, 118
 the Lua state's memory count reading 1.8e16 KB from the hold on (the allocator's records already broken);
 jitoff 0 of 4 (and one game that did not reach story mode, not a fault). With adaptation_probe.py's runs the same
 day: compiler on 5 of 9 sessions bad, off 0 of 6. The GTA V session job turns the compiler off since then.
+With the compiler off the pool still faulted at two neighbouring spots, 2026-12-07: Pillbox sidewalk crowd 3 of 3
+starts (instance 1; once inside keep, twice at command 28, just after it) and Pillbox Hill street 2 of 3
+(instance 2, both inside keep), each 59-67 s after RedLua's main(), lua51.dll+0x5C83/+0x5DE2, last native 0x0;
+spots 175 m away started clean. Instance 50 the same day at Pillbox sidewalk crowd, fresh games, the pool's code:
+base 1 of 11 (inside keep, 83 s after the open), noremove 1 of 3 (inside keep), nokeep 0 of 3, keeplist 0 of 5
+(every entity read as keep does, none marked); the start-of-take clearing never faulted (13 runs). So keep, at
+about one in seven here against five in six in the pool: too rare here to tell its parts apart. The pool's
+sessions open as fast after main() (2-3 s), its mod files are the same; what makes its starts fault more is
+not known.
 """
 import argparse
 import json

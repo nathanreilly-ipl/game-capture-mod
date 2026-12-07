@@ -206,7 +206,9 @@ GTA V Enhanced (fixed cameras before: roughness 0.21-0.90, Vinewood 0.8-1.1% of 
 - [ ] **RedLua faults mid-session** (`lua51.dll+0x5C83`, `+0x5DDE`): four times in
   `hold_step_check.py` runs on 2026-11-23/24, each during its per-step census of people (with and
   without `keep`); without the census the run went through. Takes list obstacles once per clip
-  frame and went through. Watch the worker logs for restarts.
+  frame and went through. Watch the worker logs for restarts. With the compiler off (2026-12-07) the pool
+  faulted at two neighbouring Pillbox spots in 5 of 6 starts, inside or just after `keep`; instance 50 at the
+  same spot 2 of 14 with keep, 0 of 8 without or with keep only reading (`probes/redlua_fault_probe.py`).
 - [x] **RDR2's population adds and takes away people while a take steps** (capture QC of the street
   wagons take, 2026-12-05: a woman about 40 m out gone at clip frame 65 in four cameras; 0-3 in or out
   30-38 m out per take). The session holds the density multipliers at 0 every frame and makes everyone
@@ -216,7 +218,11 @@ GTA V Enhanced (fixed cameras before: roughness 0.21-0.90, Vinewood 0.8-1.1% of 
   listed as owned; a rider deleted with his group of 3). To watch: once in eight releases the game stopped
   answering right after; the first takes with it in capture QC. Seen while checking: `remove` skips a
   group whose wagon answers IS_PED_A_PLAYER (`why<n>=... player:Vehicle: <handle>`), most likely RedLua's
-  one object per handle number; it errs on the safe side (the take retakes instead).
+  one object per handle number; it errs on the safe side (the take retakes instead). GTA V had the same and it
+  was not safe there (2026-12-07): every car with a driver within 1 m of a camera was skipped as the player's,
+  so the take either retook or, the car 0.4-1 m out, went through with it filling a fifth of the ring (the
+  pool's Mission Row wholesale retake 2); its `remove` asks people only since. RDR2's still asks every
+  member (its groups do not carry the kind): to do, with IS_ENTITY_A_PED first.
 - [ ] **RDR2's obstacle list loses people in some sessions** (VISUAL_CHECKS E2, 2026-12-05). RedLua's
   `allpeds` at times returns a block of the pool twice and leaves others out, the total right (park path
   take: 1629 duplicates in 6901 entries, every clip frame; counts 71/59/69 at clip frames 19-21 while the
@@ -656,9 +662,13 @@ step above, and a 32-camera moving sample at Vinewood passed QC; no full take ye
   23:35, +0x5DE2 at 11:17), both at command 17, `keep` (it lists all peds and vehicles and makes several
   native calls for each within 150 m, the heaviest burst of allocations at a take's start, so it may only
   be where a corrupted heap is noticed; the Dec 5 scout faults came in `look`, which does not call it).
-  Each costs a game restart (about 10 minutes, no shots). To find the corrupting call: on instance 50,
-  keep repeated in fresh games with JIT off, then keep with one native left out at a time
-  (TASK_WANDER_STANDARD, SET_ENTITY_AS_MISSION_ENTITY, the index natives).
+  Each costs a game restart (about 10 minutes, no shots). 2026-12-07: the pool's Pillbox sidewalk crowd and
+  Pillbox Hill street faulted in 5 of 6 starts (instances 1 and 2, inside or just after keep, 59-67 s after
+  main()); on instance 50 at the same spot keep faulted 2 of 14 fresh starts, keep reading every entity but
+  marking none 0 of 5, no keep 0 of 3, the start-of-take clearing never (`probes/redlua_fault_probe.py`,
+  variants keeplist, keepnotask, keepcap, noremove). Too rare on instance 50 to bisect keep's natives; what
+  makes the pool's starts fault more there is not known. Next: a keep variant tried at the Pillbox spots in
+  the pool itself (a job's settings.adapter keep_mode / keep_max / keep_radius), or keep spread over frames.
 - **Enhanced: the game's protection crashes it now and then.** Four times in about 18 sessions;
   all four of Rockstar's crash dumps (`%LOCALAPPDATA%\Rockstar Games\GTAV Enhanced\CrashLogs`)
   fault at `GTA5_Enhanced.exe+0x13f8980`, `mov qword ptr [0], 0x621`: a crash on purpose, in code

@@ -457,9 +457,12 @@ return function(ctx)
 				local why = {}
 				for gi, g in ipairs(group) do
 					local e = g.e
-					if e == ped or select(2, ctx.try('PED', 'IS_PED_A_PLAYER', e)) then
+					-- the player question for people only: a car answers IS_PED_A_PLAYER yes (Mission Row
+					-- wholesale, 2026-12-07: a queued car beside the rig, reached again through its driver,
+					-- made every car with a driver in a camera the game's, never deleted, the take a retake)
+					if g.kind == 'ped' and (e == ped or select(2, ctx.try('PED', 'IS_PED_A_PLAYER', e))) then
 						owned = true
-						why[#why + 1] = gi .. ' player'
+						why[#why + 1] = gi .. ' player ' .. tostring(e)
 					elseif select(2, ctx.try('ENTITY', 'IS_ENTITY_A_MISSION_ENTITY', e)) and not spawned[handle_of(e, g.kind)] then
 						owned = true
 						why[#why + 1] = gi .. ' ' .. g.kind .. ' ' .. handle_of(e, g.kind) .. ' as ' .. tostring(e)
