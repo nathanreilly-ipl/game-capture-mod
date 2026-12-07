@@ -164,16 +164,18 @@ try:
     # a note saying a take was only partly looked at is a gap, as a missing one is
     cov = {c: {"t1": "strips of every camera, full frames at clip frames 1, 15 and 30",
                "t2": "ten poses and the flagged ones at full size; other poses not opened"} for c in qc.CATEGORIES}
+    cov["geometry_continuity"]["t2"] = "ten poses and the flagged ones at full size; did not open the other poses"
     full = qc.uncovered({"coverage": cov}, ["t1", "t2"])
     cov["geometry_accuracy"]["t1"] = "strip only"
     cov["lighting_continuity"]["t2"] = "metrics only (jitter 0.06)"
     cov["npc_accuracy"]["t1"] = "npc_tracks; not checked against the player's spot"
     cov["npc_continuity"]["t1"] = "strip of camera 00; near_moving not opened"
     cov["lighting_accuracy"]["t2"] = "sweep sheet; flagged poses 175-179 not opened at full size"
+    cov["plausibility"]["t1"] = "opened the camera 00 strip, read npc_tracks.json; did not open full-size frames"
     thin = qc.uncovered({"coverage": cov}, ["t1", "t2"])
     check("thin notes are gaps, other poses not opened is not", full == {} and thin == {
         "geometry_accuracy": ["t1"], "lighting_continuity": ["t2"], "npc_accuracy": ["t1"], "npc_continuity": ["t1"],
-        "lighting_accuracy": ["t2"]}, (full, thin))
+        "lighting_accuracy": ["t2"], "plausibility": ["t1"]}, (full, thin))
     try:
         qc.resume("alpha", 1)
         check("continue refuses a round that is not reviewed", False)

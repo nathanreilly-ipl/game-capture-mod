@@ -538,7 +538,11 @@ THIN = re.compile(r"\b(?:sheets?|strips?|metrics|logs?)\s+only\b"
                   r"|\bnot (?:checked|examined)\b"
                   r"|\bnot opened at full size|\bfull(?:[- ]size)? frames not opened"
                   r"|\bflagged poses?\b[^;.]*\bnot opened"
-                  r"|\b(?:cameras?|moving|temporal_?\d+|near_\w+)\b[^;.]{0,30}\bnot opened", re.I)
+                  r"|\b(?:cameras?|moving|temporal_?\d+|near_\w+)\b[^;.]{0,30}\bnot opened"
+                  # "did not open full-size frames", "did not open the other flagged poses" (cyberpunk round 15,
+                  # 2026-12-07: a 72-second review saying so in all 42 of its notes went unresumed); "did not open
+                  # the other poses" is not thin, as above
+                  r"|\bdid(?:n't| not)\s+open\b(?!\s+(?:the\s+)?other\s+poses\b)", re.I)
 
 
 def _done(note):
