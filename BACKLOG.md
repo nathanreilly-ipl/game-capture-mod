@@ -651,8 +651,14 @@ step above, and a 32-camera moving sample at Vinewood passed QC; no full take ye
   cause: in fresh games on instance 50 (2026-12-06, `probes/redlua_fault_probe.py --fresh`, variant jitoff,
   and `probes/adaptation_probe.py --jit-off`) 5 of 9 sessions with it on faulted or left the heap corrupt
   (collectgarbage 'count' 1.8e16 KB once the world was held), 0 of 6 with it off. The GTA V session job
-  turns it off (jit.off, jit.flush) since then; to confirm over the pool's takes. RDR2's session job keeps
-  it on (no such faults in its takes).
+  turns it off (jit.off, jit.flush) since then. RDR2's session job keeps it on (no such faults in its
+  takes). In the pool with it off (2026-12-06/07): 2 faults in 9 fresh take starts (lua51.dll+0x5C83 at
+  23:35, +0x5DE2 at 11:17), both at command 17, `keep` (it lists all peds and vehicles and makes several
+  native calls for each within 150 m, the heaviest burst of allocations at a take's start, so it may only
+  be where a corrupted heap is noticed; the Dec 5 scout faults came in `look`, which does not call it).
+  Each costs a game restart (about 10 minutes, no shots). To find the corrupting call: on instance 50,
+  keep repeated in fresh games with JIT off, then keep with one native left out at a time
+  (TASK_WANDER_STANDARD, SET_ENTITY_AS_MISSION_ENTITY, the index natives).
 - **Enhanced: the game's protection crashes it now and then.** Four times in about 18 sessions;
   all four of Rockstar's crash dumps (`%LOCALAPPDATA%\Rockstar Games\GTAV Enhanced\CrashLogs`)
   fault at `GTA5_Enhanced.exe+0x13f8980`, `mov qword ptr [0], 0x621`: a crash on purpose, in code
