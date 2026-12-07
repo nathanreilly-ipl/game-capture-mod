@@ -1237,6 +1237,7 @@ return function(ctx)
 			end
 			reply({ 'eval_lines=' .. #lines })
 		end
+		E.known = known   -- what the listing remembers while the world is held (for probes: drawn_probe)
 		local chunk, err = loadstring('local E, ctx, out, after, done, ASYNC, state_lines = ...\n' .. code, 'eval')
 		if not chunk then
 			error('eval_in.lua does not compile: ' .. tostring(err))
