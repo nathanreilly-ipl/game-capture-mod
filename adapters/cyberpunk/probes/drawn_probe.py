@@ -183,6 +183,8 @@ def main(argv):
                     help="with --take-like: the clip frame's other cameras only shown this many frames each, not captured")
     ap.add_argument("--step-views", default="",
                     help="comma-separated shot names: the view each step k (1, 2, ...) is taken at, in turn (setting step_view)")
+    ap.add_argument("--no-toggle", action="store_true",
+                    help="pictures only: no meshes taken off (the off picture is the on picture), to see what the toggling itself does")
     ap.add_argument("--take-like", action="store_true",
                     help="the take loop's pre-roll (preroll_steps with preroll_views) first, and every step the clip "
                          "frame's other shots captured before --shot's camera (its shot of that clip frame), as a take does")
@@ -259,11 +261,15 @@ def main(argv):
             st = ad.sess.cmd("state")
             pl = np.asarray([float(v) for v in st["player"].split()])
             rows = people(ad, a.radius)
-            print(ad.eval(TOGGLE % "false").strip(), flush=True)
-            ad.set_camera(shot)
             poff = os.path.join(out, "step_%02d_off.bmp" % k)
-            ad.capture(poff, 60)
-            print(ad.eval(TOGGLE % "true").strip(), flush=True)
+            if a.no_toggle:
+                import shutil
+                shutil.copyfile(pon, poff)
+            else:
+                print(ad.eval(TOGGLE % "false").strip(), flush=True)
+                ad.set_camera(shot)
+                ad.capture(poff, 60)
+                print(ad.eval(TOGGLE % "true").strip(), flush=True)
             A = np.asarray(Image.open(pon).convert("RGB"), np.float32)
             B = np.asarray(Image.open(poff).convert("RGB"), np.float32)
             H, W = A.shape[:2]

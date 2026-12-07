@@ -292,6 +292,25 @@ on the steps (a crowd tenant 39.1-39.7 m from the parked player, found by the ta
 capture. So the 'drawn in some clip frames' kind is still there, now for an unlisted person; the top of the steps is
 41-42 m from the parked player, past what the obstacle queries reach, which fits people beyond about 40 m of the player
 being drawn by some other means than a listed character (not measured; cyberpunk-082 open).
+Round 17 (2026-12-07, cyberpunk-093, probes/drawn_probe.py at Kabuki, camera 16's first pose). In round 17's clip a
+woman (n:73) was listed from clip frame 2, 35 m from camera 16's lens, and drawn only from clip frame 7, in open
+ground. drawn_probe tells drawn from listed: in one held instant it captures the shot, takes every character's
+meshes off (all skinned mesh components, the proxy included), captures again and puts them back; a person the game
+draws changes its box, one that does not change is not drawn (or hidden: look at its crops). Its listing adds the
+targeting query and the session's remembered entities to GetEntitiesAroundObject (whose 128 entities count props),
+so the people near the rig are all there (160 within 60 m, about 75 in camera 16's view), tracked by entity id.
+Four held visits of 8 steps each: no entity id appears or goes after the pre-roll (so nobody spawns or despawns),
+yet in the three looked at in the pictures one to four people 28-62 m from the lens change between drawn and not
+drawn at one step, the others steady: with the pre-roll and each clip frame's shots as a take, two people 50-62 m out drawn from step 6
+on and two at step 6 only; with the world stepped alternately at camera 00's view (facing away) and camera 16's, a
+man by the police car drawn at step 0, gone at 1-6, back at 7 (so not the view the step is taken at); a woman
+standing at a vending machine 28 m out, all 17 full meshes enabled, drawn at step 0 and gone from step 1 on (so not
+the low-detail proxy), with the three options below set.
+Not prevented by engine options Rendering UseSkinningLOD false, Animation MaxAngleCosineBetweenCameraAndEntity -1
+(game: 0) and Rendering RoughCullingRejectionRange 1000 (game: 60) together, nor (less clearly) by AI LODUpdatePeriod
+0.01 (game: 1 s). Far people's full
+meshes cannot be forced: switched on, the game switches them off again within a frame (and a proxy switched off
+stays off: the person vanishes). Cause not found; cyberpunk-093 open.
 
 HUD: the UI's "Empty" game context removes all of it (minimap, quest tracker, calls, hints).
 
