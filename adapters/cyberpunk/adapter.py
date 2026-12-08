@@ -328,7 +328,9 @@ gains or loses someone behind a kiosk at clip frame 2 (cyberpunk-102). So the pr
 turn) now take out every non-quest crowd character that moves over pool_cut_m in one step (session command pool_cut),
 up to pool_cut_tail steps before clip frame 1. A second visit with it: 5 taken out in the pre-roll, then no jump over 2 m
 and no place changing holder over 8 steps (people in view 52, none switching drawn state: drawn_steps flagged only a near
-walker passing in front of others).
+walker passing in front of others). Since QC round 19 the first clip step's line in steps.jsonl lists each one taken
+out (pool_cut_where: position, jump, appearance); a Kabuki ring sample, 2026-12-08: 11 of 123 crowd characters, jumps
+2.95-117 m, all 39-70 m from the rig (beyond npc_tracks' 40 m reach but one), so none was a walker in the plaza.
 
 HUD: the UI's "Empty" game context removes all of it (minimap, quest tracker, calls, hints).
 
