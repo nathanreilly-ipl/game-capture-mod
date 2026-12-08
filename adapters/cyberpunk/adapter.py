@@ -439,6 +439,7 @@ Settings (job settings "adapter"):
                     in one step are taken out of the world, before clip frame 1 (2.0; 0: off); not in the last pool_cut_tail
                     (10) pre-roll steps. The crowd system's out-of-sight people, swapping places at every step (What is drawn in
                     a held world, round 18). The first clip step's line in steps.jsonl says how many (pool_cut, pool_seen)
+                    and, since QC round 19, where each was when taken out (pool_cut_where: "x,y,z,jump m,appearance")
     lock_white_point    with DLSS 5 installed (`capture install cyberpunk --optiscaler`), hold its white
                     point for the take at what its meter settled on for the first shot (True). Left
                     on Automatic it meters every view, as an auto-exposure would: 1.10x to 2.00x
@@ -1360,6 +1361,7 @@ class CyberpunkAdapter(Adapter):
                      - int(self.settings.get("pool_cut_tail") or 0))
         if pool_step and self._steps_taken == 0:
             self.pool_cut_total = 0
+            self.pool_cut_where = []
             self.sess.cmd("pool_cut", "%.1f %.3f snap" % (float(self.settings.get("devices_off_m") or 60.0), pool_m),
                           timeout=60)
         if self.clock_held:
@@ -1398,6 +1400,9 @@ class CyberpunkAdapter(Adapter):
                                timeout=60)
             self.pool_cut_total = getattr(self, "pool_cut_total", 0) + int(pr.get("pool_cut", 0))
             self.pool_seen = int(pr.get("pool_seen", -1))
+            # where each one was when taken out: x,y,z,jump metres,appearance (QC round 19's request)
+            self.pool_cut_where = getattr(self, "pool_cut_where", []) + [
+                w for w in str(pr.get("pool_where") or "").split(";") if w]
         got = float(r["advanced_s"])
         self._time_ahead += got - seconds
         self._stepped = True
@@ -1412,6 +1417,8 @@ class CyberpunkAdapter(Adapter):
             # the first step after a shot (clip frame 2's) says how many the pre-roll took out (steps.jsonl)
             out["pool_cut"] = self.pool_cut_total
             out["pool_seen"] = getattr(self, "pool_seen", -1)
+            if getattr(self, "pool_cut_where", None):
+                out["pool_cut_where"] = self.pool_cut_where
             self.pool_cut_total = None
         if abs(got - aim) > 2e-5 and r.get("trace"):
             # a step off its aim by more than 20 us (QC round 11, cyberpunk-073: Badlands' step into clip frame 22

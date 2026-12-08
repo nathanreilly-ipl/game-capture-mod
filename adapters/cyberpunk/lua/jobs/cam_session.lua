@@ -1197,14 +1197,15 @@ return function(ctx)
 	-- step (a take's cameras in turn), about eight of them at Kabuki 37-61 m from camera 16 swap places with each other
 	-- at every 1/30 s step, the same entity 8-30 m away the next step, each place behind a kiosk, a pole or a wall,
 	-- none of them drawn, though the crowd system is off (QC round 18, cyberpunk-093/102). Answers pool_cut=<removed>,
-	-- pool_seen=<crowd characters looked at>.
+	-- pool_seen=<crowd characters looked at>, pool_where=<x,y,z,jump metres,appearance> of each one removed, ';'
+	-- between them (where it was when taken out; QC round 19's request, so a reviewer can see where people went).
 	local pool_pos = {}
 	function handlers.pool_cut(args, reply)
 		local a = {}
 		for w in (args or ''):gmatch('%S+') do a[#a + 1] = w end
 		local radius, lim, snap = tonumber(a[1]) or 60, tonumber(a[2]) or 2, a[3] == 'snap'
 		pcall(remember_around, radius + (parked and (parked.depth or 12) or 0))
-		local now, removed, seen = {}, 0, 0
+		local now, removed, seen, where = {}, 0, 0, {}
 		for key, e in pairs(known) do
 			if still_there(e) and select(2, pcall(function() return e:IsNPC() end)) == true
 				and select(2, pcall(function() return e:IsCrowd() end)) == true
@@ -1212,7 +1213,11 @@ return function(ctx)
 				seen = seen + 1
 				local p = e:GetWorldPosition()
 				local o = pool_pos[key]
-				if not snap and o and math.sqrt((p.x - o[1]) ^ 2 + (p.y - o[2]) ^ 2 + (p.z - o[3]) ^ 2) > lim then
+				local jump = o and math.sqrt((p.x - o[1]) ^ 2 + (p.y - o[2]) ^ 2 + (p.z - o[3]) ^ 2) or 0
+				if not snap and o and jump > lim then
+					local ok, app = pcall(function() return NameToString(e:GetCurrentAppearanceName()) end)
+					where[#where + 1] = string.format('%.2f,%.2f,%.2f,%.2f,%s', p.x, p.y, p.z, jump,
+						((ok and app or '?'):gsub('[;,%s=]', '_')))
 					known[key] = nil
 					pcall(function()
 						Game.GetTeleportationFacility():Teleport(e, vec(p.x, p.y, p.z - 300.0), EulerAngles.new(0, 0, e:GetWorldYaw()))
@@ -1225,7 +1230,8 @@ return function(ctx)
 			end
 		end
 		pool_pos = now
-		ctx.after(3, function() reply({ 'pool_cut=' .. removed, 'pool_seen=' .. seen }) end)
+		ctx.after(3, function() reply({ 'pool_cut=' .. removed, 'pool_seen=' .. seen,
+			'pool_where=' .. table.concat(where, ';') }) end)
 		return ASYNC
 	end
 
