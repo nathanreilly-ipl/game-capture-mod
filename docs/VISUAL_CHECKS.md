@@ -163,6 +163,14 @@ time: Cyberpunk's held clock at 1/5,000 moved about 15 ms in the 76 s a clip fra
 holds, so the Champaradise ad at the Cherry Blossom Market typed at 1.46x (QC round 10, cyberpunk-064).
 A step now takes the creep off the next step's clock (setting `clock_carry`; `probes/clock_carry_probe.py`:
 clock per step over world 1.148 -> 0.935, 1.000 expected with readings scattering 0.1, 2026-12-05).
+A part of a switched-off device that still animates flickers from step to step: Cyberpunk's fast-travel
+terminal (DataTerm) at the Cherry Blossom Market, off, kept a cyan bar on its top whose brightness jumped
+every 1/30 s step and lit the machine with it (QC round 18, cyberpunk-106; camera 00's bar G 102-212 over 30
+clip frames, the views of one clip frame agreeing). The bar is one chunk of the body mesh; the adapter takes
+that chunk off while the world is held (setting `chunk_cut`, by mesh hash and chunk index; since
+2026-12-08): a replay of the clip, the bar's pixels 102.3-211.8 -> 33.6-34.7, no pixel of the terminal
+varying over 12 (0.073% before). Check: `tools/clip_strip.py <clip> <camera> out.jpg --crop ...` on the
+device over the clip frames.
 
 **A5. The game's clock of day runs faster than real time.** The sky, sun and clouds, and the light
 they cast, move many times faster between clip frames than the world: whole-frame brightness drifts
@@ -455,6 +463,16 @@ in the first step (absorbed by the pre-roll); a replay of round 14's Cherry clip
 20 -> 0 (69 people listed in every clip frame), camera 00 pops 6 -> 0, and the people already there keep
 walking and traffic drives (2026-12-06). A held take then gains no newcomers, as a 1-2 s clip of a real
 street rarely would.
+With the crowd off, it still re-places its out-of-sight people when the views change: at every 1/30 s step
+of a take (the clip frame's cameras in turn) about eight crowd entities 37-61 m out swapped places with each
+other, each place moving on at walking pace behind a kiosk, a pole or a wall while the entity holding it was
+another one each step (QC round 18, Kabuki camera 16, `adapters/cyberpunk/probes/drawn_spots.py`). By entity
+id that reads as a far person drawn at one step, gone for six and back (cyberpunk-093), and in the listing
+as someone appearing behind a kiosk at clip frame 2 (102/103). The pre-roll now takes out every non-quest
+crowd character that moves over 2 m in one step, up to 10 steps before clip frame 1 (settings `pool_cut_m`,
+`pool_cut_tail`; steps.jsonl's first clip step records `pool_cut`): replays, listing pops Kabuki 2 -> 0,
+Cherry 1 -> 0, nobody taken out at Badlands (2026-12-08). Whether a far person is still drawn late in a
+take is open (cyberpunk-093) until a round shows none.
 Objects hanging in the air (a bag, a held item) where nobody is drawn: in Cyberpunk a person listed by the
 obstacle query can be left undrawn for many clip frames and drawn all at once later (QC round 11,
 cyberpunk-078: two men at the head of Cherry's stairs, clip frames 1-25, a bag one of them carries hanging
