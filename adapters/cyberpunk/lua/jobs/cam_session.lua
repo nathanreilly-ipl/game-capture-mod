@@ -1199,39 +1199,77 @@ return function(ctx)
 	-- none of them drawn, though the crowd system is off (QC round 18, cyberpunk-093/102). Answers pool_cut=<removed>,
 	-- pool_seen=<crowd characters looked at>, pool_where=<x,y,z,jump metres,appearance> of each one removed, ';'
 	-- between them (where it was when taken out; QC round 19's request, so a reviewer can see where people went).
+	--
+	-- pool_cut radius metres clip|watch new_m (QC round 20, cyberpunk-111): the same during a take's clip steps. 'clip'
+	-- (right after a clip step, before any shot of the clip frame) takes out crowd characters that jumped as above,
+	-- and every non-quest person not in a vehicle that is new since the last call within new_m of the player (3D):
+	-- someone the queries, which remember everyone they ever saw within radius, did not hold before the step, so a
+	-- person the game put there (or re-placed from beyond the remembered reach) while the world was held. 'watch'
+	-- (before the next step, after the clip frame's shots) only notes, and counts the people new within new_m since
+	-- the 'clip' call: arrived during the shots, perhaps already drawn in some of them, so kept (pool_late=<count>,
+	-- pool_late_where as pool_where). Answers also pool_new=<newcomers taken out>.
 	local pool_pos = {}
+	local pool_full = false    -- the last call noted every non-quest person (clip or watch), not only the crowd
+	local function mounted(e)
+		local ok, v = pcall(function()
+			return EntityID.IsDefined(Game.GetMountingFacility():GetMountingInfoSingleWithObjects(e).parentId)
+		end)
+		return ok and v == true
+	end
 	function handlers.pool_cut(args, reply)
 		local a = {}
 		for w in (args or ''):gmatch('%S+') do a[#a + 1] = w end
-		local radius, lim, snap = tonumber(a[1]) or 60, tonumber(a[2]) or 2, a[3] == 'snap'
+		local radius, lim, mode = tonumber(a[1]) or 60, tonumber(a[2]) or 2, a[3] or ''
+		local snap, clip, watch = mode == 'snap', mode == 'clip', mode == 'watch'
+		local new_m = tonumber(a[4]) or 0
 		pcall(remember_around, radius + (parked and (parked.depth or 12) or 0))
-		local now, removed, seen, where = {}, 0, 0, {}
+		local pp = player:GetWorldPosition()
+		local now, removed, newcut, late, seen, where, late_where = {}, 0, 0, 0, 0, {}, {}
+		local function describe(e, p, jump)
+			local ok, app = pcall(function() return NameToString(e:GetCurrentAppearanceName()) end)
+			return string.format('%.2f,%.2f,%.2f,%.2f,%s', p.x, p.y, p.z, jump, ((ok and app or '?'):gsub('[;,%s=]', '_')))
+		end
+		local function take_out(key, e, p)
+			known[key] = nil
+			pcall(function()
+				Game.GetTeleportationFacility():Teleport(e, vec(p.x, p.y, p.z - 300.0), EulerAngles.new(0, 0, e:GetWorldYaw()))
+			end)
+			pcall(function() e:Dispose() end)
+		end
 		for key, e in pairs(known) do
 			if still_there(e) and select(2, pcall(function() return e:IsNPC() end)) == true
-				and select(2, pcall(function() return e:IsCrowd() end)) == true
 				and select(2, pcall(function() return e:IsQuest() end)) ~= true then
-				seen = seen + 1
+				local crowd = select(2, pcall(function() return e:IsCrowd() end)) == true
 				local p = e:GetWorldPosition()
 				local o = pool_pos[key]
+				local fresh = (clip or watch) and o == nil and new_m > 0 and pool_full
+					and math.sqrt((p.x - pp.x) ^ 2 + (p.y - pp.y) ^ 2 + (p.z - pp.z) ^ 2) < new_m and not mounted(e)
+				if crowd then seen = seen + 1 end
 				local jump = o and math.sqrt((p.x - o[1]) ^ 2 + (p.y - o[2]) ^ 2 + (p.z - o[3]) ^ 2) or 0
-				if not snap and o and jump > lim then
-					local ok, app = pcall(function() return NameToString(e:GetCurrentAppearanceName()) end)
-					where[#where + 1] = string.format('%.2f,%.2f,%.2f,%.2f,%s', p.x, p.y, p.z, jump,
-						((ok and app or '?'):gsub('[;,%s=]', '_')))
-					known[key] = nil
-					pcall(function()
-						Game.GetTeleportationFacility():Teleport(e, vec(p.x, p.y, p.z - 300.0), EulerAngles.new(0, 0, e:GetWorldYaw()))
-					end)
-					pcall(function() e:Dispose() end)
+				if crowd and not snap and not watch and o and o[4] and jump > lim then
+					where[#where + 1] = describe(e, p, jump)
+					take_out(key, e, p)
 					removed = removed + 1
+				elseif clip and fresh then
+					where[#where + 1] = describe(e, p, -1)
+					take_out(key, e, p)
+					newcut = newcut + 1
 				else
-					now[key] = { p.x, p.y, p.z }
+					if watch and fresh then
+						late = late + 1
+						late_where[#late_where + 1] = describe(e, p, -1)
+					end
+					if crowd or clip or watch then
+						now[key] = { p.x, p.y, p.z, crowd }
+					end
 				end
 			end
 		end
 		pool_pos = now
-		ctx.after(3, function() reply({ 'pool_cut=' .. removed, 'pool_seen=' .. seen,
-			'pool_where=' .. table.concat(where, ';') }) end)
+		pool_full = clip or watch
+		ctx.after(3, function() reply({ 'pool_cut=' .. removed, 'pool_new=' .. newcut, 'pool_late=' .. late,
+			'pool_seen=' .. seen, 'pool_where=' .. table.concat(where, ';'),
+			'pool_late_where=' .. table.concat(late_where, ';') }) end)
 		return ASYNC
 	end
 

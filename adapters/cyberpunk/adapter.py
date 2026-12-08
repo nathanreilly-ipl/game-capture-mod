@@ -331,6 +331,18 @@ and no place changing holder over 8 steps (people in view 52, none switching dra
 walker passing in front of others). Since QC round 19 the first clip step's line in steps.jsonl lists each one taken
 out (pool_cut_where: position, jump, appearance); a Kabuki ring sample, 2026-12-08: 11 of 123 crowd characters, jumps
 2.95-117 m, all 39-70 m from the rig (beyond npc_tracks' 40 m reach but one), so none was a walker in the plaza.
+Round 20 (2026-12-08, cyberpunk-111, Cherry camera 00): a man was drawn at the head of the stairs from clip frame 7 on,
+not at 6, and the take's listing (taken right after each step, before the shots) held him only from clip frame 8 (n:77,
+38.3 m from the rig centre, projected at 0.495, 0.053 of camera 00, where the picture shows him). The listing remembers
+every person its queries ever found within 60 m of the parked player; he was in none of them over the 60 pre-roll
+steps and clip frames 1-7, though 38.5 m from the player. So he was put there (or re-placed from beyond the remembered
+reach) after the pre-roll's pool_cut had stopped (pool_cut_tail) and after clip frame 7's listing. Not reproduced in two
+visits (drawn_probe --take-like at camera 00, 10 steps: 193 people by entity id, none new or gone, none moving over 1 m
+in a step; the stair head nearly empty). So pool_cut now runs at every clip step too (setting pool_clip "cut"): right
+after the step, before any shot, crowd characters that jumped over pool_cut_m and non-quest people not in a vehicle
+that are new within pool_clip_new_m (50 m) of the player are taken out; before the next step, people new since then
+(arrived during the clip frame's shots, perhaps drawn) are only counted (pool_late). steps.jsonl per clip step:
+pool_step_cut, pool_step_new, pool_step_where, pool_late, pool_late_where.
 
 HUD: the UI's "Empty" game context removes all of it (minimap, quest tracker, calls, hints).
 
@@ -442,6 +454,13 @@ Settings (job settings "adapter"):
                     (10) pre-roll steps. The crowd system's out-of-sight people, swapping places at every step (What is drawn in
                     a held world, round 18). The first clip step's line in steps.jsonl says how many (pool_cut, pool_seen)
                     and, since QC round 19, where each was when taken out (pool_cut_where: "x,y,z,jump m,appearance")
+    pool_clip       the same during the clip's steps (QC round 20, cyberpunk-111): "cut" (right after each clip step, before
+                    its shots, crowd characters that jumped over pool_cut_m and non-quest people not in a vehicle that are
+                    new within pool_clip_new_m of the player are taken out), "watch" (only counted), "" (off). Before
+                    each clip step, people new since the last step (arrived during the clip frame's shots) are counted
+                    and kept. steps.jsonl per clip step: pool_step_cut (jumpers taken out), pool_step_new (newcomers
+                    taken out, or counted with "watch"), pool_step_where, pool_late, pool_late_where
+    pool_clip_new_m the reach of pool_clip's newcomers, metres from the parked player (50.0: past npc_tracks' 40 m)
     lock_white_point    with DLSS 5 installed (`capture install cyberpunk --optiscaler`), hold its white
                     point for the take at what its meter settled on for the first shot (True). Left
                     on Automatic it meters every view, as an auto-exposure would: 1.10x to 2.00x
@@ -546,6 +565,9 @@ DEFAULTS = {"settle": 120, "first_settle": 240, "clock_settle": 240, "park_depth
             # crowd characters that jump over pool_cut_m in one pre-roll step are taken out before clip frame 1 (QC
             # round 18, cyberpunk-093/102: the crowd system's out-of-sight people swapping places at every step)
             "pool_cut_m": 2.0, "pool_cut_tail": 10,
+            # and during the clip's steps: jumpers and people new near the player taken out before the shots (QC
+            # round 20, cyberpunk-111: a man drawn at the head of Cherry's stairs from clip frame 7, listed from 8)
+            "pool_clip": "cut", "pool_clip_new_m": 50.0,
             "lock_exposure": "meter", "meter_views": 7, "accumulate": 8, "accumulate_gap": 4, "hold_clock": True, "clock_scale": 0.0002, "lock_white_point": True,
             "bloom": False, "restir_gi": False, "settle_far": 420, "far_m": 0.5, "far_deg": 15.0,
             "step_settle": 600, "neutral_frames": 30, "clock_carry": True,
@@ -1361,6 +1383,15 @@ class CyberpunkAdapter(Adapter):
         pool_step = (pool_m > 0 and not getattr(self, "_shots_taken", 0) and self.subject_hidden
                      and self._steps_taken < int(getattr(self, "preroll_steps", 0) or 0)
                      - int(self.settings.get("pool_cut_tail") or 0))
+        pool_clip = str(self.settings.get("pool_clip") or "") if (pool_m > 0 and getattr(self, "_shots_taken", 0)
+                                                                 and self.subject_hidden) else ""
+        pool_args = "%.1f %.3f" % (float(self.settings.get("devices_off_m") or 60.0), pool_m)
+        clip_new_m = float(self.settings.get("pool_clip_new_m") or 0)
+        late = None
+        if pool_clip:
+            # people new since the last clip step, found after the clip frame's shots: arrived while they were taken
+            # (perhaps drawn in some), so only counted; and everyone noted for the check after this step
+            late = self.sess.cmd("pool_cut", "%s watch %.1f" % (pool_args, clip_new_m), timeout=60)
         if pool_step and self._steps_taken == 0:
             self.pool_cut_total = 0
             self.pool_cut_where = []
@@ -1405,6 +1436,11 @@ class CyberpunkAdapter(Adapter):
             # where each one was when taken out: x,y,z,jump metres,appearance (QC round 19's request)
             self.pool_cut_where = getattr(self, "pool_cut_where", []) + [
                 w for w in str(pr.get("pool_where") or "").split(";") if w]
+        clip_cut = None
+        if pool_clip:
+            # right after the clip step, before any shot: jumpers and newcomers out (pool_clip "cut") or counted
+            clip_cut = self.sess.cmd("pool_cut", "%s %s %.1f" % (pool_args, "clip" if pool_clip == "cut" else "watch",
+                                                               clip_new_m), timeout=60)
         got = float(r["advanced_s"])
         self._time_ahead += got - seconds
         self._stepped = True
@@ -1422,6 +1458,15 @@ class CyberpunkAdapter(Adapter):
             if getattr(self, "pool_cut_where", None):
                 out["pool_cut_where"] = self.pool_cut_where
             self.pool_cut_total = None
+        if late is not None and clip_cut is not None:
+            out["pool_late"] = int(late.get("pool_late", 0))
+            if late.get("pool_late_where"):
+                out["pool_late_where"] = [w for w in str(late["pool_late_where"]).split(";") if w]
+            out["pool_step_cut"] = int(clip_cut.get("pool_cut", 0))
+            out["pool_step_new"] = int(clip_cut.get("pool_new", 0)) + (int(clip_cut.get("pool_late", 0)) if pool_clip != "cut" else 0)
+            where = [w for w in (str(clip_cut.get("pool_where") or "").split(";") + str(clip_cut.get("pool_late_where") or "").split(";")) if w]
+            if where:
+                out["pool_step_where"] = where
         if abs(got - aim) > 2e-5 and r.get("trace"):
             # a step off its aim by more than 20 us (QC round 11, cyberpunk-073: Badlands' step into clip frame 22
             # took 15 frames, not about 100, and ran 0.29 ms over): its last frames (simulation ms / real frame ms /
