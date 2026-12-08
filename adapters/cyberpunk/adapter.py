@@ -343,6 +343,21 @@ after the step, before any shot, crowd characters that jumped over pool_cut_m an
 that are new within pool_clip_new_m (50 m) of the player are taken out; before the next step, people new since then
 (arrived during the clip frame's shots, perhaps drawn) are only counted (pool_late). steps.jsonl per clip step:
 pool_step_cut, pool_step_new, pool_step_where, pool_late, pool_late_where.
+A replay of round 20's Cherry clip with it: 2 crowd characters re-placed 73-87 m during the clip taken out (clip frames 13
+and 19), npc_tracks pops 1 -> 0. A replay of round 20's Kabuki clip showed what it missed: in camera 16 a nurse not on
+the upper walkway (about 0.405, 0.159) at clip frame 1, there from 2, and a homeless woman in her place from 14; both
+arrived during a clip frame's shots, while held. The session's queries were the gap: around the parked player at Kabuki
+GetEntitiesAroundObject returns its 128 entities already within 40 m (54 people), and within 60 m 27 people, not the
+nearest, the targeting query 128 parts, while Game.GetEntityList holds 160 people within 72 m (993 entities, 7 ms to
+go through). So the session now remembers every person and vehicle of the world from Game.GetEntityList (the
+obstacles listing too, within its reach), pool_cut follows people over the whole world (one re-placed from far away is
+a jump, not a newcomer), and in the clip the same check runs right before every shot's settle frames (pool_shot_cut
+in steps.jsonl and in the shot's capture log line), so someone put in view as the camera moves is out before the
+picture. Even with the whole world followed, newcomers turned up during clip frame 2's shots at Kabuki, at
+(-1199.6..-1199.9, 1991-1992, 11.8), 44 m west of the rig: a spawn, though Crowd Enabled is false. Crowd
+AppropriateMinLastSeenTime and DespawnLastSeenMinTime at 1,000,000 s while held (game: 10 and 20) did not stop the
+re-placements in held visits at Kabuki camera 16 (drawn_probe --take-like, pool_cut off, 10 steps: 26 and 14 jumps
+with the game's values, 0 and 9 with them), so they are not set.
 
 HUD: the UI's "Empty" game context removes all of it (minimap, quest tracker, calls, hints).
 
@@ -1072,6 +1087,7 @@ class CyberpunkAdapter(Adapter):
         self._time_ahead = 0.0
         self._stepped, self._steps_taken = False, 0
         self._shots_taken = 0
+        self._pool_clip_on, self._pool_shot_where = False, []
         self._pose(s["pos"], s["right"], s["fwd"], s["up"], s["vfov_deg"])
         st = self.sess.cmd("wait", self.settings["first_settle"], timeout=60)
         self.frozen = True
@@ -1229,6 +1245,7 @@ class CyberpunkAdapter(Adapter):
         if far:
             settle = max(settle, int(self.settings.get("settle_far") or 0))
         self._jumped = False
+        shot_cut = self._pool_shot_check()
         r, scale, rendered = self._shoot_to(path, settle)
         recheck = self._recheck(path)
         self.last_size = [int(v) for v in self.settings["output_size"]]
@@ -1236,10 +1253,25 @@ class CyberpunkAdapter(Adapter):
                 "crop_scale": round(scale, 6), "settle_frames": settle, "health": {"problems": self._problems(r)}}
         if recheck:
             info["glitch_recheck"] = recheck
+        if shot_cut:
+            info["pool_shot_cut"] = shot_cut
         for k in ("rendered_pos", "rendered_fwd", "rendered_up", "rendered_fov", "sim_time", "player"):
             if k in r:
                 info[k] = r[k]
         return info
+
+    def _pool_shot_check(self):
+        """pool_clip "cut", in the clip (after its first step): right before a shot's settle frames, crowd characters that
+        jumped and people new within pool_clip_new_m since the last check are taken out, so someone the crowd system puts
+        in view as the camera moves is not in the picture (QC round 20, cyberpunk-111). Returns where each was, or []."""
+        if not getattr(self, "_pool_clip_on", False) or str(self.settings.get("pool_clip") or "") != "cut":
+            return []
+        r = self.sess.cmd("pool_cut", "%.1f %.3f clip %.1f" % (float(self.settings.get("devices_off_m") or 60.0),
+                                                              float(self.settings.get("pool_cut_m") or 0),
+                                                              float(self.settings.get("pool_clip_new_m") or 0)), timeout=60)
+        where = [w for w in str(r.get("pool_where") or "").split(";") if w]
+        self._pool_shot_where = getattr(self, "_pool_shot_where", []) + where
+        return where
 
     def _shoot_to(self, path, settle):
         """A shot after `settle` frames (accumulate frames averaged), cut to the asked field of view and written to
@@ -1458,7 +1490,14 @@ class CyberpunkAdapter(Adapter):
             if getattr(self, "pool_cut_where", None):
                 out["pool_cut_where"] = self.pool_cut_where
             self.pool_cut_total = None
+        if pool_clip:
+            self._pool_clip_on = True
         if late is not None and clip_cut is not None:
+            # what the checks before the last clip frame's shots took out (_pool_shot_check)
+            if getattr(self, "_pool_shot_where", None):
+                out["pool_shot_cut"] = len(self._pool_shot_where)
+                out["pool_shot_where"] = self._pool_shot_where
+            self._pool_shot_where = []
             out["pool_late"] = int(late.get("pool_late", 0))
             if late.get("pool_late_where"):
                 out["pool_late_where"] = [w for w in str(late["pool_late_where"]).split(";") if w]

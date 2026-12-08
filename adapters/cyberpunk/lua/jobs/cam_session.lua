@@ -260,6 +260,21 @@ return function(ctx)
 		for _, e in ipairs(ok and more or {}) do
 			remember(e)
 		end
+		-- every entity of the world (Game.GetEntityList): the two queries above return at most 128 each, and at
+		-- Kabuki 40 m around the player already holds 128 entities (54 of them people; 60 m: 27 people, not the
+		-- nearest), while 160 people stand within 72 m (QC round 20, cyberpunk-111, 2026-12-08)
+		local okl, all = pcall(function() return Game.GetEntityList() end)
+		if okl and type(all) == 'table' then
+			local pp = player:GetWorldPosition()
+			for _, e in ipairs(all) do
+				local okd, near = pcall(function()
+					return (e:IsNPC() or e:IsVehicle()) and Vector4.Distance(e:GetWorldPosition(), pp) <= radius
+				end)
+				if okd and near then
+					remember(e)
+				end
+			end
+		end
 	end
 	local function still_there(e)
 		if not IsDefined(e) then
@@ -1114,6 +1129,16 @@ return function(ctx)
 		for _, e in ipairs(okt and targeted or {}) do
 			query[#query + 1] = e
 		end
+		-- and every person and vehicle of the world within reach (the queries return at most 128 each; QC round 20)
+		local okl, all = pcall(function() return Game.GetEntityList() end)
+		for _, e in ipairs(okl and type(all) == 'table' and all or {}) do
+			local okd, near = pcall(function()
+				return (e:IsNPC() or e:IsVehicle()) and Vector4.Distance(e:GetWorldPosition(), pp) <= reach
+			end)
+			if okd and near then
+				query[#query + 1] = e
+			end
+		end
 		remember_reach = math.max(remember_reach, reach)
 		for _, e in ipairs(query) do
 			local ok, key = pcall(entity_key, e)
@@ -1206,8 +1231,8 @@ return function(ctx)
 	-- someone the queries, which remember everyone they ever saw within radius, did not hold before the step, so a
 	-- person the game put there (or re-placed from beyond the remembered reach) while the world was held. 'watch'
 	-- (before the next step, after the clip frame's shots) only notes, and counts the people new within new_m since
-	-- the 'clip' call: arrived during the shots, perhaps already drawn in some of them, so kept (pool_late=<count>,
-	-- pool_late_where as pool_where). Answers also pool_new=<newcomers taken out>.
+	-- the 'clip' call and the crowd characters that jumped since: arrived or moved during the shots, perhaps already
+	-- drawn in some of them, so kept (pool_late=<count>, pool_late_where as pool_where, jump -1 for a newcomer). Answers also pool_new=<newcomers taken out>.
 	local pool_pos = {}
 	local pool_full = false    -- the last call noted every non-quest person (clip or watch), not only the crowd
 	local function mounted(e)
@@ -1222,7 +1247,10 @@ return function(ctx)
 		local radius, lim, mode = tonumber(a[1]) or 60, tonumber(a[2]) or 2, a[3] or ''
 		local snap, clip, watch = mode == 'snap', mode == 'clip', mode == 'watch'
 		local new_m = tonumber(a[4]) or 0
-		pcall(remember_around, radius + (parked and (parked.depth or 12) or 0))
+		-- people are followed over the whole world (Game.GetEntityList in remember_around), so one re-placed from
+		-- far away is a jump, not a newcomer; only jumps that start or end within the radius count
+		local reach = radius + (parked and (parked.depth or 12) or 0)
+		pcall(remember_around, 100000)
 		local pp = player:GetWorldPosition()
 		local now, removed, newcut, late, seen, where, late_where = {}, 0, 0, 0, 0, {}, {}
 		local function describe(e, p, jump)
@@ -1242,11 +1270,13 @@ return function(ctx)
 				local crowd = select(2, pcall(function() return e:IsCrowd() end)) == true
 				local p = e:GetWorldPosition()
 				local o = pool_pos[key]
+				local inside = math.sqrt((p.x - pp.x) ^ 2 + (p.y - pp.y) ^ 2 + (p.z - pp.z) ^ 2) <= reach
+					or (o ~= nil and math.sqrt((o[1] - pp.x) ^ 2 + (o[2] - pp.y) ^ 2 + (o[3] - pp.z) ^ 2) <= reach)
 				local fresh = (clip or watch) and o == nil and new_m > 0 and pool_full
 					and math.sqrt((p.x - pp.x) ^ 2 + (p.y - pp.y) ^ 2 + (p.z - pp.z) ^ 2) < new_m and not mounted(e)
-				if crowd then seen = seen + 1 end
+				if crowd and inside then seen = seen + 1 end
 				local jump = o and math.sqrt((p.x - o[1]) ^ 2 + (p.y - o[2]) ^ 2 + (p.z - o[3]) ^ 2) or 0
-				if crowd and not snap and not watch and o and o[4] and jump > lim then
+				if crowd and inside and not snap and not watch and o and o[4] and jump > lim then
 					where[#where + 1] = describe(e, p, jump)
 					take_out(key, e, p)
 					removed = removed + 1
@@ -1255,9 +1285,9 @@ return function(ctx)
 					take_out(key, e, p)
 					newcut = newcut + 1
 				else
-					if watch and fresh then
+					if watch and (fresh or (pool_full and crowd and inside and o and jump > lim)) then
 						late = late + 1
-						late_where[#late_where + 1] = describe(e, p, -1)
+						late_where[#late_where + 1] = describe(e, p, fresh and -1 or jump)
 					end
 					if crowd or clip or watch then
 						now[key] = { p.x, p.y, p.z, crowd }
