@@ -358,6 +358,10 @@ picture. Even with the whole world followed, newcomers turned up during clip fra
 AppropriateMinLastSeenTime and DespawnLastSeenMinTime at 1,000,000 s while held (game: 10 and 20) did not stop the
 re-placements in held visits at Kabuki camera 16 (drawn_probe --take-like, pool_cut off, 10 steps: 26 and 14 jumps
 with the game's values, 0 and 9 with them), so they are not set.
+With all of it (2026-12-08, replays of round 20's clips): Kabuki 3 taken out at the first clip step, then none, no newcomer,
+nobody late; npc_tracks 74 tracks, no flags, no events; camera 16's walkway empty in every clip frame. Cherry 1 at the
+first clip step and 1 before a shot of clip frame 2 (re-placed 70 m to behind the stair crest of camera 00), then none;
+npc_tracks pops 0; temporal_flicker pops 0 in every camera; track_crops 0 flagged of 19 in camera 00.
 
 HUD: the UI's "Empty" game context removes all of it (minimap, quest tracker, calls, hints).
 
